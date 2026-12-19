@@ -5,6 +5,7 @@ import { Badge, Button, Card, Empty, IconButton, Icons, Input, Label, LazyInput,
 import { blankDay, blankSlot } from '../data/templates'
 import { useAuth } from '../lib/auth'
 import { db, type Day, type Plan, type Slot } from '../lib/db'
+import { copyText, downloadText, formatPlanMarkdown, planExportFilename } from '../lib/export'
 import { exName, useExercises, usePlan, useProfile } from '../lib/hooks'
 import { mutate, remove, save, uid } from '../lib/repo'
 import { defaultRest, fmtSec } from '../lib/workout'
@@ -26,7 +27,9 @@ export default function PlanEditor() {
   const [editing, setEditing] = useState<{ dayId: string; slotId: string } | null>(null)
   const [adding, setAdding] = useState<string | null>(null) // dayId
   const [openDay, setOpenDay] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
   const settings = useProfile(me)?.settings
+  const ownerProfile = useProfile(plan?.owner_id)
 
   if (plan === undefined) return <Page title="Ficha" back="/fichas"><p className="text-zinc-500">Carregando…</p></Page>
   if (!plan || plan.deleted) return <Page title="Ficha" back="/fichas"><Empty>Ficha não encontrada.</Empty></Page>
@@ -48,6 +51,25 @@ export default function PlanEditor() {
     await update({ active: v })
   }
 
+  async function duplicatePlan() {
+    const newId = uid()
+    await save('plans', {
+      id: newId,
+      owner_id: p.owner_id,
+      name: `${p.name} (cópia)`,
+      active: false,
+      days: p.days.map((d) => ({
+        ...d,
+        id: uid(),
+        slots: d.slots.map((s) => ({ ...s, id: uid() })),
+      })),
+      updated_by: me,
+      updated_at: '',
+      deleted: false,
+    })
+    nav(`/fichas/${newId}`)
+  }
+
   const editingSlot = editing && p.days.find((d) => d.id === editing.dayId)?.slots.find((s) => s.id === editing.slotId)
   const expanded = openDay ?? (p.days.length === 1 ? p.days[0].id : null)
 
@@ -59,6 +81,40 @@ export default function PlanEditor() {
           <LazyInput value={p.name} onCommit={(v) => update({ name: v.trim() || 'Minha ficha' })} />
         </label>
         <Toggle checked={p.active} onChange={setActive} label={<span>Ficha ativa <span className="text-sm text-zinc-500">(aparece no Início)</span></span>} />
+        <div className="flex gap-2 pt-1">
+          <Button
+            size="sm"
+            className="flex-1"
+            onClick={async () => {
+              const md = formatPlanMarkdown(p, ex, {
+                ownerName: ownerProfile?.name || ownerProfile?.email,
+                notes: ownerProfile?.notes,
+              })
+              if (await copyText(md)) {
+                setCopied(true)
+                setTimeout(() => setCopied(false), 2000)
+              }
+            }}
+          >
+            {copied ? 'Copiado ✓' : 'Copiar ficha (.md)'}
+          </Button>
+          <Button
+            size="sm"
+            className="flex-1"
+            onClick={() => {
+              const md = formatPlanMarkdown(p, ex, {
+                ownerName: ownerProfile?.name || ownerProfile?.email,
+                notes: ownerProfile?.notes,
+              })
+              downloadText(planExportFilename(p.name), md, 'text/markdown;charset=utf-8')
+            }}
+          >
+            Exportar (.md)
+          </Button>
+        </div>
+        <Button size="sm" variant="ghost" className="w-full" onClick={() => void duplicatePlan()}>
+          {Icons.copy} Duplicar ficha
+        </Button>
       </Card>
 
       <div className="flex items-center justify-between pt-2">

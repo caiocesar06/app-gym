@@ -5,7 +5,7 @@ import { fmtSec } from '../lib/workout'
 import { Button, cx } from './ui'
 
 type Timer = { startedAt: number; target: number; entryId: string; label: string }
-type Ctx = { timer: Timer | null; start: (t: Omit<Timer, 'startedAt'>) => void; stop: () => void }
+type Ctx = { timer: Timer | null; start: (t: Omit<Timer, 'startedAt'>) => void; adjust: (deltaSec: number) => void; stop: () => void }
 
 const TimerCtx = createContext<Ctx>(null!)
 const KEY = 'ficha:timer'
@@ -51,18 +51,26 @@ export function RestTimerProvider({ children }: { children: ReactNode }) {
     sessionStorage.setItem(KEY, JSON.stringify(next))
     setTimer(next)
   }, [])
+  const adjust = useCallback((deltaSec: number) => {
+    setTimer((cur) => {
+      if (!cur) return cur
+      const next = { ...cur, target: Math.max(30, Math.min(300, cur.target + deltaSec)) }
+      sessionStorage.setItem(KEY, JSON.stringify(next))
+      return next
+    })
+  }, [])
   const stop = useCallback(() => {
     sessionStorage.removeItem(KEY)
     setTimer(null)
   }, [])
-  return <TimerCtx.Provider value={{ timer, start, stop }}>{children}</TimerCtx.Provider>
+  return <TimerCtx.Provider value={{ timer, start, adjust, stop }}>{children}</TimerCtx.Provider>
 }
 
 export const useRestTimer = () => useContext(TimerCtx)
 
 /** Barra flutuante do cronômetro. "Usar" grava o tempo decorrido no descanso do exercício. */
 export function RestTimerBar({ onUse }: { onUse: (entryId: string, seconds: number) => void }) {
-  const { timer, stop } = useRestTimer()
+  const { timer, adjust, stop } = useRestTimer()
   const { me } = useAuth()
   const settings = useProfile(me)?.settings
   const [now, setNow] = useState(Date.now())
@@ -85,6 +93,7 @@ export function RestTimerBar({ onUse }: { onUse: (entryId: string, seconds: numb
   }, [reached, timer, settings])
 
   if (!timer) return null
+  const roundedUse = Math.min(300, Math.max(30, Math.round(elapsed / 15) * 15))
   const pct = Math.min(100, (elapsed / timer.target) * 100)
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -92,25 +101,34 @@ export function RestTimerBar({ onUse }: { onUse: (entryId: string, seconds: numb
         <div className="h-1 bg-white/20">
           <div className="h-full bg-white/80 transition-[width]" style={{ width: `${pct}%` }} />
         </div>
-        <div className="flex items-center gap-3 px-4 py-2.5">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+          <div className="flex min-w-0 flex-1 items-baseline justify-between gap-2 sm:block">
             <div className="truncate text-xs opacity-80">Descanso · {timer.label}</div>
-            <div className="text-2xl font-bold tabular-nums">
-              {fmtSec(elapsed)} <span className="text-sm font-medium opacity-70">/ {fmtSec(timer.target)}</span>
+            <div className="shrink-0 text-xl font-bold tabular-nums sm:text-2xl">
+              {fmtSec(elapsed)} <span className="text-xs font-medium opacity-70 sm:text-sm">/ {fmtSec(timer.target)}</span>
             </div>
           </div>
-          <Button
-            size="sm"
-            className="bg-white/15 text-white active:bg-white/25"
-            onClick={() => {
-              const s = Math.min(180, Math.max(60, Math.round(elapsed / 15) * 15))
-              onUse(timer.entryId, s)
-              stop()
-            }}
-          >
-            Usar {fmtSec(Math.min(180, Math.max(60, Math.round(elapsed / 15) * 15)))}
-          </Button>
-          <Button size="sm" className="bg-white/15 text-white active:bg-white/25" onClick={stop}>Parar</Button>
+          <div className="flex shrink-0 items-center justify-end gap-1.5">
+            <Button size="sm" className="bg-white/15 px-2.5 text-xs text-white active:bg-white/25" onClick={() => adjust(-15)} aria-label="Menos 15 segundos">
+              −15s
+            </Button>
+            <Button size="sm" className="bg-white/15 px-2.5 text-xs text-white active:bg-white/25" onClick={() => adjust(15)} aria-label="Mais 15 segundos">
+              +15s
+            </Button>
+            <Button
+              size="sm"
+              className="flex-1 bg-white/15 px-2.5 text-xs text-white active:bg-white/25 sm:flex-none"
+              onClick={() => {
+                onUse(timer.entryId, roundedUse)
+                stop()
+              }}
+            >
+              Usar {fmtSec(roundedUse)}
+            </Button>
+            <Button size="sm" className="bg-white/15 px-2.5 text-xs text-white active:bg-white/25" onClick={stop}>
+              Parar
+            </Button>
+          </div>
         </div>
       </div>
     </div>

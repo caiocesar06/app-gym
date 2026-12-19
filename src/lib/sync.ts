@@ -52,6 +52,13 @@ export function scheduleSync(delay = 1500) {
   timer = setTimeout(() => void syncNow(), delay)
 }
 
+function friendlySyncError(msg: string) {
+  if (/fetch|network|failed|load failed|enotfound/i.test(msg)) {
+    return 'Não foi possível conectar ao servidor (o Supabase pode estar pausado ou fora do ar). Seus treinos continuam salvos neste aparelho.'
+  }
+  return msg
+}
+
 export async function syncNow() {
   if (!supabase) return
   if (running) {
@@ -65,9 +72,13 @@ export async function syncNow() {
   running = true
   setState('syncing')
   try {
-    const { data } = await supabase.auth.getSession()
+    const { data, error } = await supabase.auth.getSession()
+    if (error) {
+      setState(navigator.onLine ? 'error' : 'offline', friendlySyncError(error.message))
+      return
+    }
     if (!data.session) {
-      setState('idle')
+      setState('error', 'Sessão expirada ou servidor indisponível. Toque em "Reconectar conta" no Perfil quando o Supabase voltar.')
       return
     }
     await push()
@@ -76,7 +87,8 @@ export async function syncNow() {
     setState('ok')
   } catch (e) {
     console.error('sync', e)
-    setState(navigator.onLine ? 'error' : 'offline', e instanceof Error ? e.message : String(e))
+    const msg = e instanceof Error ? e.message : String(e)
+    setState(navigator.onLine ? 'error' : 'offline', friendlySyncError(msg))
   } finally {
     running = false
     if (again) {

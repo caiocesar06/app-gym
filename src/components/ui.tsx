@@ -261,7 +261,7 @@ export function Badge({ children, tone = 'zinc' }: { children: ReactNode; tone?:
   return (
     <span
       className={cx(
-        'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold',
+        'inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold',
         tone === 'zinc' && 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
         tone === 'emerald' && 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
         tone === 'amber' && 'bg-amber-500/15 text-amber-700 dark:text-amber-400',

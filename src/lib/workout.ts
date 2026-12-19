@@ -1,5 +1,6 @@
+import { isAssistedExercise } from '../data/exercises'
 import { REST_HEAVY, REST_NORMAL } from '../data/templates'
-import type { Day, Entry, Plan, Session, SetRow, Settings } from './db'
+import type { Day, Entry, Exercise, Plan, Session, SetRow, Settings } from './db'
 import { uid } from './repo'
 
 // ---------- Séries ----------
@@ -54,14 +55,31 @@ export function lastChoiceFor(done: Session[], slotId: string) {
   return null
 }
 
-/** Bateu o topo da faixa de repetições em todas as séries válidas → sugerir subir a carga. */
+/** Bateu o topo da faixa de repetições em todas as séries válidas → sugerir subir a carga (ou reduzir ajuda no graviton). */
 export function shouldIncrease(entry: Entry, targetReps?: string) {
   const range = parseRepRange(targetReps)
   const ws = workingSets(entry)
   if (!range || !ws.length) return false
-  const topKg = Math.max(...ws.map((s) => s.kg))
-  const top = ws.filter((s) => s.kg === topKg)
-  return top.length >= Math.min(2, ws.length) && top.every((s) => s.reps >= range.max)
+  const assisted = isAssistedExercise(entry.exerciseId)
+  const refKg = assisted ? Math.min(...ws.map((s) => s.kg)) : Math.max(...ws.map((s) => s.kg))
+  const top = ws.filter((s) => s.kg === refKg)
+  const minSets = Math.min(entry.targetSets ?? 2, 2)
+  return ws.length >= minSets && top.length === ws.length && top.every((s) => s.reps >= range.max)
+}
+
+/** Soma de séries válidas por grupo muscular desde `since`. */
+export function weeklyMuscleSets(sessions: Session[], exMap: Map<string, Exercise>, since: Date): { muscle: string; sets: number }[] {
+  const counts = new Map<string, number>()
+  for (const s of sessions) {
+    if (s.status !== 'done' || s.deleted || new Date(s.started_at) < since) continue
+    for (const e of s.entries) {
+      const n = workingSets(e).length
+      if (!n) continue
+      const muscle = exMap.get(e.exerciseId)?.muscle ?? 'Outros'
+      counts.set(muscle, (counts.get(muscle) ?? 0) + n)
+    }
+  }
+  return [...counts.entries()].map(([muscle, sets]) => ({ muscle, sets })).sort((a, b) => b.sets - a.sets || a.muscle.localeCompare(b.muscle))
 }
 
 /** Próximo dia da rotação, com base no último treino desta ficha. */

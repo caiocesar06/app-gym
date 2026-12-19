@@ -53,8 +53,16 @@ por “a edição mais recente vence” (o servidor ignora gravações mais anti
 3. **Authentication → Providers → Email**: deixe **Enable Email provider** ligado, desligue **Confirm email** e salve (assim o login por e-mail e senha funciona na hora, sem precisar enviar e-mail nem configurar SMTP).
 4. **Project Settings → API**: copie a *Project URL* e a chave *anon public*.
 
-> O plano grátis pausa projetos sem uso por ~7 dias. Com uso semanal isso não acontece; se pausar,
-> é só reativar no painel.
+> O plano grátis pausa projetos sem uso por ~7 dias. O repositório inclui o workflow
+> [`.github/workflows/keepalive.yml`](.github/workflows/keepalive.yml), que chama a função
+> `public.keepalive()` (criada pelo `supabase/schema.sql`) a cada 3 dias para manter o banco ativo.
+> Se o projeto pausar por outro motivo (ou se o GitHub pausar crons após 60 dias sem commits),
+> reative no painel do Supabase; o app continua funcionando offline no modo local e migra os dados
+> automaticamente ao reconectar.
+
+### 2. Importação e exportação
+Em **Perfil → Seus dados**, você pode copiar/exportar a ficha e o histórico em Markdown ou backup JSON,
+além de **importar** backups do próprio app ou o JSON exportado do artifact "Ficha do Caio".
 
 ### 2. Rodar no PC
 ```bash

@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router'
 import { ExercisePicker } from '../components/ExercisePicker'
 import { RestTimerBar, useRestTimer } from '../components/RestTimer'
 import { Badge, Button, Card, cx, Empty, IconButton, Icons, Input, Label, LazyInput, NumInput, Page, RestStepper, Select, Sheet } from '../components/ui'
-import { CARDIO_KINDS } from '../data/exercises'
+import { CARDIO_KINDS, isAssistedExercise } from '../data/exercises'
 import { useAuth } from '../lib/auth'
 import type { Entry, Session, SetRow, Slot } from '../lib/db'
 import { exName, useExercises, usePlan, useProfile, useSession, useSessions } from '../lib/hooks'
@@ -36,6 +36,14 @@ export default function Workout() {
   const setEntry = (eid: string, fn: (e: Entry) => Entry) =>
     upd((x) => ({ ...x, entries: x.entries.map((e) => (e.id === eid ? fn(e) : e)) }))
   const slotOf = (e: Entry): Slot | undefined => plan?.days.find((d) => d.id === session.day_id)?.slots.find((sl) => sl.id === e.slotId)
+  const lastCardioKind = done.find((x) => x.cardio?.kind)?.cardio?.kind ?? 'Bicicleta'
+  const totalSets = session.entries.reduce((a, e) => a + e.sets.filter((x) => !x.w).length, 0)
+  const doneSets = session.entries.reduce((a, e) => a + e.sets.filter((x) => !x.w && x.done).length, 0)
+  const sessionVolume = session.entries.reduce(
+    (a, e) => a + e.sets.reduce((b, x) => (!x.w && x.kg != null && x.reps != null && x.reps > 0 ? b + x.kg * x.reps : b), 0),
+    0,
+  )
+  const progressPct = totalSets > 0 ? Math.min(100, Math.round((doneSets / totalSets) * 100)) : 0
 
   async function finish() {
     const empty = session.entries.every((e) => !e.sets.some((x) => x.kg != null || x.reps != null)) && !session.cardio
@@ -67,6 +75,22 @@ export default function Workout() {
       actions={active && !readOnly && <Button size="sm" variant="primary" onClick={finish}>Finalizar</Button>}
     >
       {readOnly && <div className="rounded-xl bg-sky-500/10 p-3 text-sm text-sky-700 dark:text-sky-300">Somente leitura: este treino é do seu aluno.</div>}
+
+      {active && totalSets > 0 && (
+        <Card className="space-y-2 py-3">
+          <div className="flex items-center justify-between text-xs text-zinc-500">
+            <span>
+              <b className="text-zinc-900 dark:text-zinc-100">{doneSets}/{totalSets}</b> séries concluídas
+            </span>
+            <span className="tabular-nums">
+              Volume: <b className="text-zinc-900 dark:text-zinc-100">{Math.round(sessionVolume).toLocaleString('pt-BR')} kg</b>
+            </span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+            <div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${progressPct}%` }} />
+          </div>
+        </Card>
+      )}
 
       {!active && !readOnly && (
         <Card>
@@ -115,7 +139,7 @@ export default function Workout() {
         <Button className="w-full" onClick={() => setAdding(true)}>{Icons.plus} Adicionar exercício</Button>
       )}
 
-      <CardioCard session={session} readOnly={readOnly} onChange={(cardio) => upd((x) => ({ ...x, cardio }))} />
+      <CardioCard session={session} defaultKind={lastCardioKind} readOnly={readOnly} onChange={(cardio) => upd((x) => ({ ...x, cardio }))} />
 
       <Card>
         <Label>Observações do treino</Label>
@@ -140,7 +164,7 @@ export default function Workout() {
         </div>
       )}
 
-      {timer.timer && <div className="h-20" />}
+      {timer.timer && <div className="h-28 sm:h-20" />}
       <RestTimerBar onUse={(eid, sec) => setEntry(eid, (e) => ({ ...e, rest: sec }))} />
 
       <ExercisePicker
@@ -189,6 +213,7 @@ function EntryCard({ entry: e, name, index, total, slot, last, readOnly, live, o
 }) {
   const [menu, setMenu] = useState(false)
   const targetReps = e.targetReps ?? slot?.reps
+  const assisted = isAssistedExercise(e.exerciseId)
   const lastWorking = last ? last.entry.sets.filter((x) => !x.w) : []
   const up = last && shouldIncrease(last.entry, targetReps)
   let workIdx = 0
@@ -206,8 +231,9 @@ function EntryCard({ entry: e, name, index, total, slot, last, readOnly, live, o
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
             {(e.targetSets || targetReps) && <span>Meta {e.targetSets ?? slot?.sets ?? '?'}×{targetReps ?? '?'}</span>}
             {e.heavy && <Badge tone="amber">pesado</Badge>}
-            {up && <Badge tone="emerald">↑ subir carga</Badge>}
+            {up && <Badge tone="emerald">{assisted ? '↓ reduzir ajuda' : '↑ subir carga'}</Badge>}
           </div>
+          {assisted && <div className="mt-1 text-xs text-sky-600 dark:text-sky-400">Contrapeso de ajuda (menor = mais difícil)</div>}
           {(e.note || slot?.note) && <div className="mt-1 text-xs text-zinc-500">📝 {e.note || slot?.note}</div>}
         </div>
         {!readOnly && (
@@ -241,7 +267,7 @@ function EntryCard({ entry: e, name, index, total, slot, last, readOnly, live, o
           const n = st.w ? null : ++workIdx
           const ph = st.w ? undefined : lastWorking[(n ?? 1) - 1] ?? lastWorking[lastWorking.length - 1]
           const prev = e.sets.slice(0, i).reverse().find((x) => !x.w && x.kg != null)
-          const phKg = ph?.kg ?? prev?.kg ?? null
+          const phKg = prev?.kg ?? ph?.kg ?? null
           const phReps = ph?.reps ?? prev?.reps ?? null
           return (
             <div key={i} className={cx('grid grid-cols-[2.5rem_1fr_1fr_2.75rem] items-center gap-2', st.done && 'opacity-90')}>
@@ -285,7 +311,7 @@ function EntryCard({ entry: e, name, index, total, slot, last, readOnly, live, o
           <div className="text-xs text-zinc-500">alvo {Math.floor(e.restTarget / 60)}:{String(e.restTarget % 60).padStart(2, '0')}</div>
         </div>
         <div className="flex items-center gap-2">
-          <RestStepper disabled={readOnly} value={e.rest} target={e.restTarget} onChange={(v) => onChange((x) => ({ ...x, rest: v }))} />
+          <RestStepper disabled={readOnly} min={30} max={300} value={e.rest} target={e.restTarget} onChange={(v) => onChange((x) => ({ ...x, rest: v }))} />
           {live && !readOnly && (
             <IconButton label="Iniciar cronômetro" onClick={() => onRest(-1)}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2M10 2h4" /></svg>
@@ -326,12 +352,12 @@ function SwapSheet({ entry, slot, onClose, onPick }: { entry: Entry; slot?: Slot
   )
 }
 
-function CardioCard({ session, readOnly, onChange }: { session: Session; readOnly: boolean; onChange: (c: Session['cardio']) => void }) {
+function CardioCard({ session, defaultKind, readOnly, onChange }: { session: Session; defaultKind: string; readOnly: boolean; onChange: (c: Session['cardio']) => void }) {
   const c = session.cardio
   if (!c) {
     if (readOnly) return null
     return (
-      <Button variant="ghost" className="w-full border border-dashed border-zinc-300 dark:border-zinc-700" onClick={() => onChange({ kind: 'Esteira', minutes: null })}>
+      <Button variant="ghost" className="w-full border border-dashed border-zinc-300 dark:border-zinc-700" onClick={() => onChange({ kind: defaultKind, minutes: null })}>
         + Cardio
       </Button>
     )

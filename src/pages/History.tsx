@@ -1,7 +1,8 @@
 import { Link } from 'react-router'
-import { Badge, Card, Empty, Page } from '../components/ui'
+import { Badge, Button, Card, Empty, Page } from '../components/ui'
 import { useAuth } from '../lib/auth'
-import { useSessions } from '../lib/hooks'
+import { downloadText, formatHistoryMarkdown, historyExportFilename } from '../lib/export'
+import { useExercises, useProfile, useSessions } from '../lib/hooks'
 import { durationMin, fmtDate, workingSets } from '../lib/workout'
 
 const monthFmt = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' })
@@ -9,6 +10,8 @@ const monthFmt = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeri
 export default function History() {
   const { viewing } = useAuth()
   const sessions = useSessions(viewing, 'done')
+  const ex = useExercises()
+  const profile = useProfile(viewing)
 
   const groups = new Map<string, NonNullable<typeof sessions>>()
   for (const s of sessions ?? []) {
@@ -17,7 +20,25 @@ export default function History() {
   }
 
   return (
-    <Page title="Histórico">
+    <Page
+      title="Histórico"
+      actions={
+        sessions?.length ? (
+          <Button
+            size="sm"
+            onClick={() =>
+              downloadText(
+                historyExportFilename(),
+                formatHistoryMarkdown(sessions, ex, { ownerName: profile?.name || profile?.email }),
+                'text/markdown;charset=utf-8',
+              )
+            }
+          >
+            Exportar .md
+          </Button>
+        ) : undefined
+      }
+    >
       {sessions?.length === 0 && <Empty>Nenhum treino finalizado ainda.</Empty>}
       {[...groups.entries()].map(([month, list]) => (
         <section key={month} className="space-y-2">

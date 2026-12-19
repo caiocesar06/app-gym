@@ -1,32 +1,57 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Button, Card, Input, Label, LazyInput, Page, RestStepper, Toggle } from '../components/ui'
+import { Button, Card, Input, Label, LazyInput, Page, RestStepper, TextArea, Toggle } from '../components/ui'
 import { REST_HEAVY, REST_NORMAL } from '../data/templates'
 import { useAuth } from '../lib/auth'
 import { db, type Settings } from '../lib/db'
+import {
+  buildBackupJson,
+  buildFullMarkdown,
+  copyText,
+  downloadText,
+  formatPlanMarkdown,
+  fullExportFilename,
+  loadOwnerSnapshot,
+  planExportFilename,
+} from '../lib/export'
 import { useLinks, usePendingCount, useProfile, useProfiles } from '../lib/hooks'
+import { importJsonData } from '../lib/import'
 import { mutate } from '../lib/repo'
 import { supabase } from '../lib/supabase'
 import { syncNow, useSyncState } from '../lib/sync'
 
 export default function Profile() {
-  const { me, email, signOut, setViewing } = useAuth()
+  const { me, email, isLocalMode, offlineSession, openLogin, signOut, setViewing } = useAuth()
   const profile = useProfile(me)
   const nav = useNavigate()
-  const local = !supabase
+  const noBackend = !supabase
+  const local = noBackend || isLocalMode
 
-  if (!profile) return <Page title="Perfil"><p className="text-zinc-500">Carregando perfil… (é preciso internet no primeiro acesso)</p></Page>
+  if (!profile) return <Page title="Perfil"><p className="text-zinc-500">Carregando perfil…</p></Page>
 
   const setProfile = (patch: Partial<typeof profile>) => mutate('profiles', me, (p) => ({ ...p, ...patch }))
   const setSettings = (patch: Partial<Settings>) => mutate('profiles', me, (p) => ({ ...p, settings: { ...p.settings, ...patch } }))
   const st = profile.settings
+  const weeklyGoal = st.weeklyGoal ?? 4
 
   return (
     <Page title="Perfil">
-      {local && (
+      {noBackend && (
         <div className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
           <b>Modo local:</b> os dados ficam só neste navegador (sem login e sem sincronização). Configure o Supabase para usar em vários aparelhos.
         </div>
+      )}
+
+      {!noBackend && isLocalMode && (
+        <Card className="space-y-2 border-amber-400/50 bg-amber-50 dark:bg-amber-500/10">
+          <div className="text-sm font-semibold text-amber-800 dark:text-amber-300">Usando sem conta (só neste aparelho)</div>
+          <p className="text-xs text-amber-700 dark:text-amber-400">
+            Seus treinos e fichas estão salvos aqui. Quando o Supabase voltar, entre na sua conta para migrar tudo automaticamente.
+          </p>
+          <Button size="sm" variant="primary" className="w-full" onClick={openLogin}>
+            Entrar na minha conta (migrar dados)
+          </Button>
+        </Card>
       )}
 
       <Card className="space-y-3">
@@ -44,6 +69,28 @@ export default function Profile() {
       <Card className="space-y-3">
         <div className="font-bold">Treino</div>
         <div className="flex items-center justify-between">
+          <Label>Meta de treinos por semana</Label>
+          <div className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              className="h-9 w-9 rounded-lg bg-zinc-200 text-lg font-bold dark:bg-zinc-800"
+              aria-label="Diminuir meta semanal"
+              onClick={() => setSettings({ weeklyGoal: Math.max(1, weeklyGoal - 1) })}
+            >
+              −
+            </button>
+            <span className="w-10 text-center font-semibold tabular-nums">{weeklyGoal}</span>
+            <button
+              type="button"
+              className="h-9 w-9 rounded-lg bg-zinc-200 text-lg font-bold dark:bg-zinc-800"
+              aria-label="Aumentar meta semanal"
+              onClick={() => setSettings({ weeklyGoal: Math.min(7, weeklyGoal + 1) })}
+            >
+              +
+            </button>
+          </div>
+        </div>
+        <div className="flex items-center justify-between">
           <Label>Descanso padrão (pesados)</Label>
           <RestStepper value={st.restHeavy ?? REST_HEAVY} min={30} max={300} onChange={(v) => setSettings({ restHeavy: v ?? REST_HEAVY })} />
         </div>
@@ -57,7 +104,7 @@ export default function Profile() {
       </Card>
 
       {!local && <CoachSection onView={(id) => (setViewing(id), nav('/'))} />}
-      {!local && <SyncSection />}
+      {!local && <SyncSection offlineSession={offlineSession} onReconnect={openLogin} />}
 
       <Card className="space-y-2">
         <div className="font-bold">Instalar no celular</div>
@@ -69,7 +116,10 @@ export default function Profile() {
 
       <Card className="space-y-2">
         <div className="font-bold">Seus dados</div>
-        <Button className="w-full" onClick={exportData}>Exportar meus dados (JSON)</Button>
+        <ExportButtons ownerId={me} />
+        <div className="border-t border-zinc-200 pt-3 dark:border-zinc-800">
+          <ImportSection ownerId={me} />
+        </div>
         {!local && (
           <Button
             className="w-full"
@@ -155,7 +205,7 @@ function CoachSection({ onView }: { onView: (id: string) => void }) {
   )
 }
 
-function SyncSection() {
+function SyncSection({ offlineSession, onReconnect }: { offlineSession: boolean; onReconnect: () => void }) {
   const sync = useSyncState()
   const pending = usePendingCount()
   const label = {
@@ -163,19 +213,29 @@ function SyncSection() {
     syncing: 'Sincronizando…',
     ok: 'Tudo sincronizado',
     offline: 'Sem internet — os dados ficam salvos neste aparelho',
-    error: 'Erro ao sincronizar',
+    error: 'Servidor indisponível — seus dados continuam salvos neste aparelho',
     local: 'Modo local',
   }[sync.state]
   return (
     <Card className="space-y-2">
       <div className="font-bold">Sincronização</div>
+      {offlineSession && (
+        <div className="rounded-lg bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-300">
+          Você está em sessão offline porque o Supabase não respondeu. Seus treinos ficam salvos localmente até reconectar.
+        </div>
+      )}
       <div className="text-sm">
         {label}
         {pending > 0 && ` · ${pending} alteração(ões) pendente(s)`}
       </div>
       {sync.lastOk && <div className="text-xs text-zinc-500">Última sincronização: {new Date(sync.lastOk).toLocaleTimeString('pt-BR')}</div>}
       {sync.state === 'error' && <div className="text-xs text-red-600 dark:text-red-400">{sync.lastError}</div>}
-      <Button size="sm" onClick={() => syncNow()}>Sincronizar agora</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => syncNow()}>Sincronizar agora</Button>
+        {(offlineSession || sync.state === 'error') && (
+          <Button size="sm" variant="primary" onClick={onReconnect}>Reconectar conta</Button>
+        )}
+      </div>
     </Card>
   )
 }
@@ -208,18 +268,139 @@ function DeleteAccount() {
   )
 }
 
-async function exportData() {
-  const [profiles, plans, sessions, exercises] = await Promise.all([
-    db.profiles.toArray(), db.plans.toArray(), db.sessions.toArray(), db.exercises.toArray(),
-  ])
-  const live = <T extends { deleted: boolean }>(a: T[]) => a.filter((x) => !x.deleted)
-  const blob = new Blob(
-    [JSON.stringify({ exportedAt: new Date().toISOString(), profiles, plans: live(plans), sessions: live(sessions), exercises: live(exercises) }, null, 2)],
-    { type: 'application/json' },
+function ImportSection({ ownerId }: { ownerId: string }) {
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+
+  async function runImport(raw: string) {
+    if (!raw.trim()) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      const r = await importJsonData(raw, ownerId)
+      const parts: string[] = []
+      if (r.importedSessions > 0) parts.push(`${r.importedSessions} treino(s)`)
+      if (r.importedPlans > 0) parts.push(`${r.importedPlans} ficha(s)`)
+      if (r.importedExercises > 0) parts.push(`${r.importedExercises} exercício(s)`)
+      const skipped = r.skippedSessions > 0 ? ` (${r.skippedSessions} já existente(s)/ignorado(s))` : ''
+      setMsg({
+        kind: 'ok',
+        text: parts.length
+          ? `Importado de ${r.source === 'claude-artifact' ? 'Ficha do Caio (artifact)' : 'backup do app'}: ${parts.join(', ')}${skipped}.`
+          : `Nada novo para importar${skipped}.`,
+      })
+      setText('')
+      setPasteOpen(false)
+    } catch (e) {
+      setMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="text-sm font-semibold">Importar histórico / backup (.json)</div>
+      <p className="text-xs text-zinc-500">
+        Aceita backups deste app ou o JSON exportado do artifact &ldquo;Ficha do Caio&rdquo;. Duplicatas são ignoradas automaticamente.
+      </p>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (!f) return
+          await runImport(await f.text())
+        }}
+      />
+      <div className="grid grid-cols-2 gap-2">
+        <Button size="sm" disabled={busy} onClick={() => fileRef.current?.click()}>
+          {busy ? 'Importando…' : 'Escolher arquivo'}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setPasteOpen(!pasteOpen)}>
+          {pasteOpen ? 'Fechar texto' : 'Colar JSON'}
+        </Button>
+      </div>
+      {pasteOpen && (
+        <div className="space-y-2">
+          <TextArea
+            rows={4}
+            placeholder="Cole aqui o JSON exportado…"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className="font-mono text-xs"
+          />
+          <Button size="sm" variant="primary" className="w-full" disabled={busy || !text.trim()} onClick={() => void runImport(text)}>
+            {busy ? 'Importando…' : 'Importar JSON'}
+          </Button>
+        </div>
+      )}
+      {msg && (
+        <p className={msg.kind === 'ok' ? 'text-xs text-emerald-600 dark:text-emerald-400' : 'text-xs text-red-600 dark:text-red-400'}>
+          {msg.text}
+        </p>
+      )}
+    </div>
   )
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = `ficha-treino-${new Date().toISOString().slice(0, 10)}.json`
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+function ExportButtons({ ownerId }: { ownerId: string }) {
+  const [status, setStatus] = useState('')
+
+  function flash(msg: string) {
+    setStatus(msg)
+    setTimeout(() => setStatus(''), 2500)
+  }
+
+  async function copyAll() {
+    const md = await buildFullMarkdown(ownerId)
+    const ok = await copyText(md)
+    flash(ok ? 'Resumo copiado para a área de transferência.' : 'Não foi possível copiar — use a opção de exportar arquivo.')
+  }
+
+  async function downloadActivePlan() {
+    const snap = await loadOwnerSnapshot(ownerId)
+    const plan = snap.plans.find((p) => p.active) ?? snap.plans[0]
+    if (!plan) return flash('Você ainda não tem nenhuma ficha cadastrada.')
+    const md = formatPlanMarkdown(plan, snap.exMap, {
+      ownerName: snap.profile?.name || snap.profile?.email,
+      notes: snap.profile?.notes,
+    })
+    downloadText(planExportFilename(plan.name), md, 'text/markdown;charset=utf-8')
+    flash('Ficha exportada em Markdown.')
+  }
+
+  async function downloadAllMarkdown() {
+    const md = await buildFullMarkdown(ownerId)
+    downloadText(fullExportFilename('md'), md, 'text/markdown;charset=utf-8')
+    flash('Ficha e histórico exportados em Markdown.')
+  }
+
+  async function downloadJson() {
+    const json = await buildBackupJson(ownerId)
+    downloadText(fullExportFilename('json'), json, 'application/json;charset=utf-8')
+    flash('Backup JSON exportado.')
+  }
+
+  return (
+    <div className="space-y-2">
+      <Button variant="primary" className="w-full" onClick={() => void copyAll()}>
+        Copiar ficha + treinos (Markdown)
+      </Button>
+      <div className="grid grid-cols-2 gap-2">
+        <Button onClick={() => void downloadActivePlan()}>Exportar ficha (.md)</Button>
+        <Button onClick={() => void downloadAllMarkdown()}>Exportar tudo (.md)</Button>
+      </div>
+      <Button className="w-full" onClick={() => void downloadJson()}>
+        Exportar backup completo (.json)
+      </Button>
+      {status && <p className="text-xs text-emerald-600 dark:text-emerald-400">{status}</p>}
+    </div>
+  )
 }

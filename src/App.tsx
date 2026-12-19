@@ -1,11 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, type ReactNode } from 'react'
-import { HashRouter, NavLink, Route, Routes, useLocation } from 'react-router'
+import { HashRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router'
 import { cx } from './components/ui'
 import { RestTimerProvider } from './components/RestTimer'
 import { AuthProvider, useAuth } from './lib/auth'
 import { db } from './lib/db'
 import { useLinks, usePendingCount, useProfiles } from './lib/hooks'
+import { supabase } from './lib/supabase'
 import { useSyncState } from './lib/sync'
 import Home from './pages/Home'
 import Login from './pages/Login'
@@ -90,7 +91,7 @@ function Layout({ children }: { children: ReactNode }) {
 
 /** Barra fina no topo: troca entre "eu" e alunos, e avisa offline/pendências. */
 function ViewingBar() {
-  const { me, viewing, setViewing } = useAuth()
+  const { me, viewing, setViewing, isLocalMode, offlineSession } = useAuth()
   const { trainees } = useLinks()
   const rawLinks = useLiveQuery(() => db.links.toArray())
   const profiles = useProfiles()
@@ -106,11 +107,12 @@ function ViewingBar() {
     const p = profiles.find((x) => x.id === id)
     return p?.name || p?.email?.split('@')[0] || 'Aluno'
   }
-  const showSync = sync.state === 'offline' || sync.state === 'error' || pending > 0
+  const showLocalBanner = isLocalMode && !!supabase
+  const showSync = (!isLocalMode && (sync.state === 'offline' || sync.state === 'error' || pending > 0)) || offlineSession || showLocalBanner
 
   if (!trainees.length && !showSync) return null
   return (
-    <div className={cx('pt-[env(safe-area-inset-top)]', viewing !== me ? 'bg-sky-600 text-white' : 'bg-zinc-100 dark:bg-zinc-900')}>
+    <div className={cx('pt-[env(safe-area-inset-top)]', viewing !== me ? 'bg-sky-600 text-white' : showLocalBanner || sync.state === 'error' || offlineSession ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300' : 'bg-zinc-100 dark:bg-zinc-900')}>
       <div className="mx-auto flex max-w-2xl items-center gap-2 px-4 py-1.5 text-sm">
         {trainees.length > 0 && (
           <>
@@ -129,10 +131,18 @@ function ViewingBar() {
         )}
         <span className="flex-1" />
         {showSync && (
-          <span className="text-xs opacity-80">
-            {sync.state === 'offline' ? 'Offline' : sync.state === 'error' ? 'Erro ao sincronizar' : 'Sincronizando'}
-            {pending > 0 && ` · ${pending} pendente${pending > 1 ? 's' : ''}`}
-          </span>
+          <Link to="/perfil" className="text-xs font-medium underline decoration-current/40 underline-offset-2">
+            {showLocalBanner
+              ? 'Modo local · Conectar conta'
+              : sync.state === 'error'
+                ? 'Servidor indisponível'
+                : offlineSession
+                  ? 'Sessão offline'
+                  : sync.state === 'offline'
+                    ? 'Offline'
+                    : 'Sincronizando'}
+            {!showLocalBanner && pending > 0 && ` · ${pending} pendente${pending > 1 ? 's' : ''}`}
+          </Link>
         )}
       </div>
     </div>

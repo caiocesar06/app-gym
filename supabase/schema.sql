@@ -83,7 +83,7 @@ create index if not exists sessions_owner_idx on public.sessions (owner_id);
 -- (vinda de um aparelho que ficou offline) não sobrescreve uma mais nova.
 
 create or replace function public.touch_synced_at() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = public as $$
 begin
   if tg_op = 'UPDATE' and new.updated_at < old.updated_at then
     return null; -- ignora a escrita desatualizada
@@ -223,3 +223,12 @@ revoke all on function public.link_coach(text) from public, anon;
 revoke all on function public.delete_my_account() from public, anon;
 grant execute on function public.link_coach(text) to authenticated;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- Ping mínimo para manter o projeto Supabase ativo no plano gratuito (usado pelo GitHub Actions).
+create or replace function public.keepalive() returns timestamptz
+language sql stable security invoker set search_path = public as $$
+  select now()
+$$;
+
+revoke all on function public.keepalive() from public;
+grant execute on function public.keepalive() to anon, authenticated;

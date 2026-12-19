@@ -1,0 +1,47 @@
+name: Keep Supabase Alive
+
+on:
+  schedule:
+    - cron: '0 12 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase database
+        env:
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "VITE_SUPABASE_URL ou VITE_SUPABASE_ANON_KEY não configuradas nas Variables do repositório."
+            exit 1
+          fi
+
+          # 1) Chama a função RPC keepalive (executa SELECT now() no Postgres)
+          code=$(curl -sS -o /tmp/rpc.out -w "%{http_code}" \
+            -X POST "${SUPABASE_URL}/rest/v1/rpc/keepalive" \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          echo "RPC keepalive HTTP ${code}: $(cat /tmp/rpc.out)"
+
+          if [ "$code" = "200" ]; then
+            exit 0
+          fi
+
+          # 2) Se keepalive() ainda não foi criada no SQL Editor (404), faz fallback no health + REST
+          if [ "$code" = "404" ]; then
+            echo "::warning::Função public.keepalive() ainda não existe. Rode supabase/schema.sql no SQL Editor do Supabase."
+            curl -fsS "${SUPABASE_URL}/auth/v1/health" -H "apikey: ${SUPABASE_ANON_KEY}" >/dev/null
+            curl -sS -o /dev/null "${SUPABASE_URL}/rest/v1/" \
+              -H "apikey: ${SUPABASE_ANON_KEY}" \
+              -H "Authorization: Bearer ${SUPABASE_ANON_KEY}"
+            exit 0
+          fi
+
+          echo "::error::Falha ao contatar o Supabase (HTTP ${code}). Verifique se o projeto está pausado."
+          exit 1

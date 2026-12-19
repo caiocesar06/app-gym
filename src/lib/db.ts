@@ -35,7 +35,7 @@ export type Day = { id: string; name: string; rotation: boolean; slots: Slot[] }
 
 export type Cardio = { kind: string; minutes: number | null; note?: string }
 
-export type Settings = { restHeavy?: number; restNormal?: number; sound?: boolean; vibrate?: boolean }
+export type Settings = { restHeavy?: number; restNormal?: number; sound?: boolean; vibrate?: boolean; weeklyGoal?: number }
 
 type Base = { id: string; updated_at: string; deleted: boolean; synced_at?: string }
 
