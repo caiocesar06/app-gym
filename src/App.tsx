@@ -12,6 +12,7 @@ import Home from './pages/Home'
 import Login from './pages/Login'
 import Plans from './pages/Plans'
 import PlanEditor from './pages/PlanEditor'
+import PlanView from './pages/PlanView'
 import Workout from './pages/Workout'
 import History from './pages/History'
 import SessionDetail from './pages/SessionDetail'
@@ -39,6 +40,7 @@ function Gate() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/fichas" element={<Plans />} />
+        <Route path="/fichas/:id/ver" element={<PlanView />} />
         <Route path="/fichas/:id" element={<PlanEditor />} />
         <Route path="/treino/:id" element={<Workout />} />
         <Route path="/historico" element={<History />} />

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Badge, Button, Card, Empty, Page, Sheet } from '../components/ui'
+import { Badge, Button, Card, cx, Empty, Page, Sheet } from '../components/ui'
 import { blankDay, TEMPLATES, type Template } from '../data/templates'
 import { useAuth } from '../lib/auth'
 import { usePlans } from '../lib/hooks'
@@ -25,7 +25,7 @@ export default function Plans() {
       deleted: false,
     })
     setOpen(false)
-    nav(`/fichas/${id}`)
+    nav(`/fichas/${id}/ver`)
   }
 
   return (
@@ -36,15 +36,65 @@ export default function Plans() {
           <Button variant="primary" onClick={() => setOpen(true)}>Criar ficha</Button>
         </Empty>
       )}
-      {plans?.map((p) => (
-        <Card key={p.id} onClick={() => nav(`/fichas/${p.id}`)}>
-          <div className="flex items-center gap-2">
-            <div className="flex-1 text-lg font-bold">{p.name}</div>
-            {p.active && <Badge tone="emerald">ativa</Badge>}
-          </div>
-          <div className="mt-1 text-sm text-zinc-500">{p.days.map((d) => d.name).join(' · ') || 'Sem dias'}</div>
-        </Card>
-      ))}
+      {plans?.map((p) => {
+        const rotDays = p.days.filter((d) => d.rotation)
+        const rotSets = rotDays.reduce((a, d) => a + d.slots.reduce((b, sl) => b + sl.sets, 0), 0)
+        return (
+          <Card key={p.id} className="space-y-3" onClick={() => nav(`/fichas/${p.id}/ver`)}>
+            <div className="space-y-1">
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1 text-lg font-bold leading-snug">{p.name}</div>
+                {p.active && <Badge tone="emerald">ativa</Badge>}
+              </div>
+              <div className="text-xs text-zinc-500">
+                {p.days.length} dia{p.days.length === 1 ? '' : 's'} · {rotSets} séries/sem na rotação
+              </div>
+            </div>
+
+            {p.days.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {p.days.map((d) => (
+                  <span
+                    key={d.id}
+                    className={cx(
+                      'rounded-full px-2.5 py-0.5 text-[11px] font-medium',
+                      d.rotation
+                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400',
+                    )}
+                  >
+                    {d.name}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="flex gap-2 border-t border-zinc-100 pt-2.5 dark:border-zinc-800">
+              <Button
+                size="sm"
+                variant={p.active ? 'primary' : 'secondary'}
+                className="flex-1"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  nav(`/fichas/${p.id}/ver`)
+                }}
+              >
+                Ver detalhes
+              </Button>
+              <Button
+                size="sm"
+                className="flex-1"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  nav(`/fichas/${p.id}`)
+                }}
+              >
+                Editar
+              </Button>
+            </div>
+          </Card>
+        )
+      })}
 
       <Sheet open={open} onClose={() => setOpen(false)} title="Nova ficha">
         <div className="space-y-2">

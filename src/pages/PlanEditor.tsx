@@ -74,7 +74,11 @@ export default function PlanEditor() {
   const expanded = openDay ?? (p.days.length === 1 ? p.days[0].id : null)
 
   return (
-    <Page title={p.name} back="/fichas">
+    <Page
+      title={p.name}
+      back="/fichas"
+      actions={<Button size="sm" onClick={() => nav(`/fichas/${p.id}/ver`)}>Visualizar</Button>}
+    >
       <Card className="space-y-3">
         <label className="block">
           <Label>Nome da ficha</Label>
