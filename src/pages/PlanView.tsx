@@ -168,6 +168,8 @@ export default function PlanView() {
             day={d}
             exMap={ex}
             doneSessions={done}
+            collapsible
+            defaultExpanded={true}
             badge={
               isNext
                 ? { label: 'próximo da rotação', tone: 'emerald' }

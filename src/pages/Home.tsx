@@ -156,6 +156,8 @@ export default function Home() {
             exMap={ex}
             doneSessions={done}
             subtitle={plan.name}
+            collapsible
+            defaultExpanded={false}
             badge={
               previewDay.id === suggested?.id && previewDay.rotation
                 ? { label: 'próximo da rotação', tone: 'emerald' }
@@ -170,17 +172,17 @@ export default function Home() {
                     Começar {previewDay.name}
                   </Button>
                   <div className="flex gap-2">
-                    <Button size="sm" className="flex-1" onClick={() => nav(`/fichas/${plan.id}/ver`)}>
-                      Ver ficha completa
+                    <Button size="sm" className="flex-1 whitespace-nowrap" onClick={() => nav(`/fichas/${plan.id}/ver`)}>
+                      Ficha completa
                     </Button>
-                    <Button size="sm" variant="ghost" className="flex-1" onClick={() => void start(null, null)}>
+                    <Button size="sm" variant="ghost" className="flex-1 whitespace-nowrap" onClick={() => void start(null, null)}>
                       + Treino livre
                     </Button>
                   </div>
                 </div>
               ) : (
                 <div className="flex gap-2">
-                  <Button className="flex-1" onClick={() => nav(`/fichas/${plan.id}/ver`)}>Ver ficha completa</Button>
+                  <Button className="flex-1" onClick={() => nav(`/fichas/${plan.id}/ver`)}>Ficha completa</Button>
                   <Button className="flex-1" onClick={() => nav(`/fichas/${plan.id}`)}>Editar ficha</Button>
                 </div>
               )

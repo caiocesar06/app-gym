@@ -4,6 +4,7 @@ import { ExercisePicker } from '../components/ExercisePicker'
 import { RestTimerBar, useRestTimer } from '../components/RestTimer'
 import { Badge, Button, Card, cx, Empty, IconButton, Icons, Input, Label, LazyInput, NumInput, Page, RestStepper, Select, Sheet } from '../components/ui'
 import { CARDIO_KINDS, isAssistedExercise } from '../data/exercises'
+import { getExerciseGuide } from '../data/exerciseGuides'
 import { useAuth } from '../lib/auth'
 import type { Entry, Session, SetRow, Slot } from '../lib/db'
 import { exName, useExercises, usePlan, useProfile, useSession, useSessions } from '../lib/hooks'
@@ -113,6 +114,7 @@ export default function Workout() {
           key={e.id}
           entry={e}
           name={exName(ex, e.exerciseId)}
+          muscle={ex.get(e.exerciseId)?.muscle}
           index={i}
           total={session.entries.length}
           slot={slotOf(e)}
@@ -196,9 +198,10 @@ export default function Workout() {
   )
 }
 
-function EntryCard({ entry: e, name, index, total, slot, last, readOnly, live, onChange, onSwap, onMove, onRemove, onRest }: {
+function EntryCard({ entry: e, name, muscle, index, total, slot, last, readOnly, live, onChange, onSwap, onMove, onRemove, onRest }: {
   entry: Entry
   name: string
+  muscle?: string
   index: number
   total: number
   slot?: Slot
@@ -212,8 +215,10 @@ function EntryCard({ entry: e, name, index, total, slot, last, readOnly, live, o
   onRest: (setIdx: number) => void
 }) {
   const [menu, setMenu] = useState(false)
+  const [showGuide, setShowGuide] = useState(false)
   const targetReps = e.targetReps ?? slot?.reps
   const assisted = isAssistedExercise(e.exerciseId)
+  const guide = getExerciseGuide(e.exerciseId, muscle)
   const lastWorking = last ? last.entry.sets.filter((x) => !x.w) : []
   const up = last && shouldIncrease(last.entry, targetReps)
   let workIdx = 0
@@ -233,6 +238,27 @@ function EntryCard({ entry: e, name, index, total, slot, last, readOnly, live, o
             {e.heavy && <Badge tone="amber">pesado</Badge>}
             {up && <Badge tone="emerald">{assisted ? '↓ reduzir ajuda' : '↑ subir carga'}</Badge>}
           </div>
+          {guide && (
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-emerald-700 dark:text-emerald-400">Alvo: {guide.target}</span>
+              {guide.how && (
+                <button
+                  type="button"
+                  onClick={() => setShowGuide((v) => !v)}
+                  className="font-semibold text-zinc-500 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-800 dark:decoration-zinc-700 dark:hover:text-zinc-200"
+                >
+                  {showGuide ? 'Ocultar guia' : 'Como fazer'}
+                </button>
+              )}
+            </div>
+          )}
+          {showGuide && guide?.how && (
+            <div className="mt-2 space-y-1 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-xs leading-relaxed text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-300">
+              {guide.secondary && <div className="text-[11px] text-zinc-500">Secundários: {guide.secondary}</div>}
+              <p>{guide.how}</p>
+              {guide.tip && <p className="text-[11px] text-zinc-500"><b className="text-zinc-600 dark:text-zinc-300">Dica:</b> {guide.tip}</p>}
+            </div>
+          )}
           {assisted && <div className="mt-1 text-xs text-sky-600 dark:text-sky-400">Contrapeso de ajuda (menor = mais difícil)</div>}
           {(e.note || slot?.note) && <div className="mt-1 text-xs text-zinc-500">📝 {e.note || slot?.note}</div>}
         </div>
@@ -339,11 +365,18 @@ function SwapSheet({ entry, slot, onClose, onPick }: { entry: Entry; slot?: Slot
     <Sheet open onClose={onClose} title="Trocar exercício">
       {options.length > 0 && (
         <div className="mb-3 divide-y divide-zinc-100 dark:divide-zinc-800">
-          {options.map((o) => (
-            <button key={o} onClick={() => onPick(o)} className={cx('flex w-full justify-between py-3 text-left', o === entry.exerciseId && 'font-bold text-emerald-600 dark:text-emerald-400')}>
-              {exName(ex, o)} {o === entry.exerciseId && <span>✓</span>}
-            </button>
-          ))}
+          {options.map((o) => {
+            const g = getExerciseGuide(o, ex.get(o)?.muscle)
+            return (
+              <button key={o} onClick={() => onPick(o)} className={cx('flex w-full items-center justify-between gap-2 py-3 text-left', o === entry.exerciseId && 'font-bold text-emerald-600 dark:text-emerald-400')}>
+                <span className="min-w-0">
+                  <span className="block">{exName(ex, o)}</span>
+                  {g?.target && <span className="block text-xs font-normal text-zinc-500">Alvo: {g.target}</span>}
+                </span>
+                {o === entry.exerciseId && <span className="shrink-0">✓</span>}
+              </button>
+            )
+          })}
         </div>
       )}
       <Button className="w-full" onClick={() => setPicker(true)}>Outro exercício…</Button>
