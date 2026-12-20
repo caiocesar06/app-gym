@@ -27,7 +27,7 @@ export const TEMPLATES: Template[] = [
         H('Remada', ['Remada articulada', 'Remada cavalinho', 'Remada unilateral com halter'], 3, '8-12'),
         s('Remada baixa', ['Remada baixa (polia)', 'Remada máquina', 'Remada apoiada no banco'], 3, '10-12', false, 'Pegada neutra; pause 1 s atrás.'),
         s('Posterior de ombro', ['Crucifixo invertido (peck deck)', 'Face pull', 'Crucifixo invertido com halteres'], 3, '12-15'),
-        s('Bíceps', ['Rosca direta barra W', 'Rosca alternada', 'Rosca na polia'], 2, '8-12', false, 'Barra W ou halteres poupam o punho.'),
+        s('Bíceps', ['Rosca direta barra W', 'Rosca alternada', 'Rosca na polia'], 3, '8-12', false, 'Barra W ou halteres poupam o punho.'),
         s('Martelo / antebraço', ['Rosca martelo', 'Rosca martelo na polia (corda)'], 2, '10-12'),
       ]),
       day('Push', [
@@ -36,7 +36,7 @@ export const TEMPLATES: Template[] = [
         s('Isolador de peito', ['Crossover polia alta', 'Crucifixo máquina (peck deck)', 'Crossover polia média'], 2, '12-15', false, 'Execução controlada; evite carga excessiva.'),
         s('Ombro lateral', ['Elevação lateral com halteres', 'Elevação lateral na polia', 'Elevação lateral máquina'], 3, '12-15'),
         s('Tríceps (cabeça longa)', ['Tríceps overhead na polia', 'Tríceps francês com halter'], 3, '10-12'),
-        s('Tríceps (polia)', ['Tríceps na polia (corda)', 'Tríceps na polia (barra)'], 2, '10-15'),
+        s('Tríceps (polia)', ['Tríceps na polia (corda)', 'Tríceps na polia (barra)'], 3, '10-15'),
       ]),
       day('Legs', [
         H('Agachamento', ['Agachamento hack', 'Leg press horizontal', 'Agachamento no Smith'], 3, '8-10', 'Desça em 2–3 s e solte o ar ao empurrar. Descanse sentado se sentir tontura.'),
@@ -51,8 +51,8 @@ export const TEMPLATES: Template[] = [
         H('Puxada neutra', ['Puxada frontal pegada neutra', 'Barra fixa', 'Barra fixa assistida', 'Puxada unilateral'], 3, '6-12', 'Barra fixa: 5–10 reps; pulley/graviton: 8–12.'),
         H('Supino reto', ['Supino reto com halteres', 'Supino máquina', 'Supino inclinado com halteres'], 3, '8-12'),
         H('Remada', ['Remada unilateral com halter', 'Remada cavalinho', 'Remada articulada'], 3, '8-12', 'Puxe o cotovelo em direção ao quadril.'),
-        s('Ombro lateral', ['Elevação lateral na polia', 'Elevação lateral com halteres'], 2, '12-15'),
-        s('Bíceps', ['Rosca alternada', 'Rosca na polia', 'Rosca direta barra W'], 2, '10-12', false, 'Bi-set com o tríceps.'),
+        s('Ombro lateral', ['Elevação lateral na polia', 'Elevação lateral com halteres'], 3, '12-15'),
+        s('Bíceps', ['Rosca bayesiana na polia', 'Rosca inclinada', 'Rosca alternada', 'Rosca direta barra W'], 2, '10-12', false, 'Bi-set com o tríceps. Ombro encaixado (sem despencar para frente).'),
         s('Tríceps', ['Tríceps francês com halter', 'Tríceps overhead na polia', 'Tríceps na polia (corda)'], 2, '10-12', false, 'Bi-set com o bíceps.'),
       ]),
       day('Lower', [
@@ -65,10 +65,10 @@ export const TEMPLATES: Template[] = [
         s('Abdômen / Core', ['Abdominal na polia', 'Oblíquo no banco lombar', 'Prancha'], 2, '12-15'),
       ]),
       day('Extra — Braços & Ombros', [
-        s('Ombro lateral', ['Elevação lateral na polia', 'Elevação lateral com halteres', 'Elevação lateral máquina'], 3, '12-15', false, 'Dia leve/pump (RIR 2): sem ir à falha absoluta.'),
-        s('Posterior / manguito', ['Face pull', 'Crucifixo invertido (peck deck)'], 3, '12-15'),
-        s('Bíceps (polia)', ['Rosca na polia', 'Rosca bayesiana na polia', 'Rosca inclinada'], 2, '12-15', false, 'Bi-set com o tríceps.'),
-        s('Tríceps (polia)', ['Tríceps na polia (corda)', 'Tríceps unilateral na polia', 'Tríceps overhead na polia'], 2, '12-15', false, 'Bi-set com o bíceps.'),
+        s('Tríceps (cabeça longa)', ['Tríceps overhead na polia', 'Tríceps francês com halter'], 3, '10-12', false, 'Bi-set com bíceps. Nas 2 primeiras semanas, pare em RIR 2.'),
+        s('Bíceps (alongado)', ['Rosca bayesiana na polia', 'Rosca inclinada', 'Rosca na polia'], 3, '10-12', false, 'Bi-set com tríceps. Mantenha o ombro encaixado para trás.'),
+        s('Ombro lateral', ['Elevação lateral na polia', 'Elevação lateral com halteres', 'Elevação lateral máquina'], 3, '12-15'),
+        s('Posterior / manguito', ['Face pull', 'Crucifixo invertido (peck deck)'], 3, '12-15', false, 'Rotação externa no final (infraespinhal/manguito — protege o ombro D).'),
         s('Antebraço (rolo)', ['Rolo de antebraço', 'Rosca inversa barra W'], 2, '1', false, '1 ciclo sobe + desce por série.'),
         s('Punho', ['Rosca de punho', 'Rosca inversa barra W', 'Farmer walk'], 2, '15-20', false, 'Fortalece o punho.'),
       ], false),
