@@ -194,8 +194,8 @@ export function DayDetails({
                     )}
 
                     {sl.note && (
-                      <div className="text-xs leading-relaxed text-zinc-500">
-                        📝 {sl.note}
+                      <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-xs leading-relaxed text-amber-900 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
+                        <span className="font-semibold">🎯 Próximo passo:</span> {sl.note}
                       </div>
                     )}
 

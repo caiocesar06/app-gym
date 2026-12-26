@@ -217,6 +217,7 @@ function EntryCard({ entry: e, name, muscle, index, total, slot, last, readOnly,
   const [menu, setMenu] = useState(false)
   const [showGuide, setShowGuide] = useState(false)
   const targetReps = e.targetReps ?? slot?.reps
+  const note = live ? (slot?.note || e.note) : (e.note || slot?.note)
   const assisted = isAssistedExercise(e.exerciseId)
   const guide = getExerciseGuide(e.exerciseId, muscle)
   const lastWorking = last ? last.entry.sets.filter((x) => !x.w) : []
@@ -260,7 +261,11 @@ function EntryCard({ entry: e, name, muscle, index, total, slot, last, readOnly,
             </div>
           )}
           {assisted && <div className="mt-1 text-xs text-sky-600 dark:text-sky-400">Contrapeso de ajuda (menor = mais difícil)</div>}
-          {(e.note || slot?.note) && <div className="mt-1 text-xs text-zinc-500">📝 {e.note || slot?.note}</div>}
+          {note && (
+            <div className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-xs leading-relaxed text-amber-900 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
+              <span className="font-semibold">🎯 Próximo passo:</span> {note}
+            </div>
+          )}
         </div>
         {!readOnly && (
           <div className="relative">
