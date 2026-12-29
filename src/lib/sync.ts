@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { db, getMeta, setMeta, type SyncTable } from './db'
+import { db, getMeta, setMeta, type Link, type SyncTable } from './db'
 import { supabase } from './supabase'
 
 /*
@@ -54,7 +54,7 @@ export function scheduleSync(delay = 1500) {
 
 function friendlySyncError(msg: string) {
   if (/fetch|network|failed|load failed|enotfound/i.test(msg)) {
-    return 'Não foi possível conectar ao servidor (o Supabase pode estar pausado ou fora do ar). Seus treinos continuam salvos neste aparelho.'
+    return 'Não foi possível conectar ao servidor agora. Seus treinos continuam salvos neste aparelho.'
   }
   return msg
 }
@@ -78,12 +78,12 @@ export async function syncNow() {
       return
     }
     if (!data.session) {
-      setState('error', 'Sessão expirada ou servidor indisponível. Toque em "Reconectar conta" no Perfil quando o Supabase voltar.')
+      setState('error', 'Sessão expirada ou servidor indisponível. Toque em "Reconectar conta" no Perfil.')
       return
     }
+    await pullLinks(data.session.user.id)
     await push()
     await pull()
-    await pullLinks()
     setState('ok')
   } catch (e) {
     console.error('sync', e)
@@ -120,6 +120,21 @@ async function push() {
   }
 }
 
+export async function mergeRemoteRows(table: SyncTable, rows: Record<string, unknown>[]) {
+  await db.transaction('rw', db.table(table), db.outbox, async () => {
+    for (const remote of rows) {
+      const id = remote.id as string
+      const remoteUpdatedAt = String(remote.updated_at ?? '')
+      const local = await db.table(table).get(id)
+      const pending = await db.outbox.get(`${table}:${id}`)
+      if (!local || !pending || remoteUpdatedAt >= String(local.updated_at ?? '')) {
+        await db.table(table).put(remote)
+        if (pending && local && remoteUpdatedAt >= String(local.updated_at ?? '')) await db.outbox.delete(pending.key)
+      }
+    }
+  })
+}
+
 async function pull() {
   for (const table of TABLES) {
     const key = `cursor:${table}`
@@ -136,16 +151,7 @@ async function pull() {
         .limit(PAGE)
       if (error) throw new Error(`${table}: ${error.message}`)
       if (!data?.length) break
-      await db.transaction('rw', db.table(table), db.outbox, async () => {
-        for (const remote of data) {
-          const local = await db.table(table).get(remote.id)
-          const pending = await db.outbox.get(`${table}:${remote.id}`)
-          if (!local || !pending || remote.updated_at >= local.updated_at) {
-            await db.table(table).put(remote)
-            if (pending && local && remote.updated_at >= local.updated_at) await db.outbox.delete(pending.key)
-          }
-        }
-      })
+      await mergeRemoteRows(table, data)
       cursor = data[data.length - 1].synced_at
       await setMeta(key, cursor)
       if (data.length < PAGE) break
@@ -153,13 +159,64 @@ async function pull() {
   }
 }
 
-async function pullLinks() {
+export async function reconcileLinks(
+  myUid: string,
+  nextLinks: Link[],
+): Promise<{ added: boolean; removedPartners: string[] }> {
+  const prevLinks = await db.links.toArray()
+  const prevIds = new Set(prevLinks.map((l) => l.id))
+  const added = nextLinks.some((l) => !prevIds.has(l.id))
+
+  const partnerIdsOf = (links: Link[]) => {
+    const set = new Set<string>()
+    for (const l of links) {
+      if (l.coach_id && l.coach_id !== myUid) set.add(l.coach_id)
+      if (l.trainee_id && l.trainee_id !== myUid) set.add(l.trainee_id)
+    }
+    return set
+  }
+
+  const prevPartners = partnerIdsOf(prevLinks)
+  const nextPartners = partnerIdsOf(nextLinks)
+  const removedPartners = [...prevPartners].filter((id) => !nextPartners.has(id))
+
+  await db.transaction(
+    'rw',
+    [db.links, db.profiles, db.exercises, db.plans, db.sessions, db.outbox, db.meta],
+    async () => {
+      await db.links.clear()
+      if (nextLinks.length) await db.links.bulkPut(nextLinks)
+
+      if (removedPartners.length > 0) {
+        const removedSet = new Set(removedPartners)
+        for (const id of removedPartners) {
+          await db.profiles.delete(id)
+          await db.outbox.delete(`profiles:${id}`)
+        }
+        for (const table of ['exercises', 'plans', 'sessions'] as const) {
+          const rows = (await db.table(table).filter((r: { owner_id?: string }) => !!r.owner_id && removedSet.has(r.owner_id)).toArray()) as Array<{ id: string }>
+          for (const row of rows) {
+            await db.table(table).delete(row.id)
+            await db.outbox.delete(`${table}:${row.id}`)
+          }
+        }
+      }
+
+      if (added) {
+        for (const table of TABLES) {
+          await db.meta.delete(`cursor:${table}`)
+        }
+      }
+    },
+  )
+
+  return { added, removedPartners }
+}
+
+async function pullLinks(myUid: string) {
   const { data, error } = await supabase!.from('coach_links').select('id, coach_id, trainee_id')
   if (error) throw new Error(`coach_links: ${error.message}`)
-  await db.transaction('rw', db.links, async () => {
-    await db.links.clear()
-    await db.links.bulkPut(data ?? [])
-  })
+  await reconcileLinks(myUid, data ?? [])
 }
 
 /** Liga a sincronização automática (abrir o app, voltar para o app, voltar a conexão, a cada minuto). */

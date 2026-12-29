@@ -16,10 +16,13 @@ type AuthValue = {
   offlineSession: boolean
   /** true quando o usuário veio do modo local/offline para tentar logar e pode voltar */
   canCancelLogin: boolean
+  /** true quando abriu o app a partir de um link de recuperação de senha */
+  passwordRecovery: boolean
   setViewing: (id: string) => void
   enterLocalMode: () => Promise<void>
   openLogin: () => void
   cancelLogin: () => void
+  clearPasswordRecovery: () => void
   signOut: () => Promise<void>
 }
 
@@ -107,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [viewing, setViewingState] = useState('')
   const [offlineSession, setOfflineSession] = useState(false)
   const [canCancelLogin, setCanCancelLogin] = useState(false)
+  const [passwordRecovery, setPasswordRecovery] = useState(false)
   const meRef = useRef('')
   meRef.current = me
 
@@ -143,10 +147,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus('out')
       })
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY' && session?.user) {
+        setPasswordRecovery(true)
+        void enter(session.user.id, session.user.email ?? '', false)
+        return
+      }
       if (event === 'SIGNED_IN' && session?.user) {
         void enter(session.user.id, session.user.email ?? '', false).then(() => syncNow())
       }
       if (event === 'SIGNED_OUT' && meRef.current !== LOCAL_USER) {
+        setPasswordRecovery(false)
         setStatus('out')
       }
     })
@@ -183,6 +193,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [enter])
 
+  const clearPasswordRecovery = useCallback(() => {
+    setPasswordRecovery(false)
+  }, [])
+
   const signOut = useCallback(async () => {
     localStorage.removeItem(LAST_USER)
     localStorage.removeItem(VIEWING)
@@ -193,6 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setViewingState('')
     setOfflineSession(false)
     setCanCancelLogin(false)
+    setPasswordRecovery(false)
     setStatus('out')
   }, [])
 
@@ -208,10 +223,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLocalMode,
         offlineSession,
         canCancelLogin,
+        passwordRecovery,
         setViewing,
         enterLocalMode,
         openLogin,
         cancelLogin,
+        clearPasswordRecovery,
         signOut,
       }}
     >

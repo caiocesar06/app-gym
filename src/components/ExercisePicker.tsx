@@ -9,12 +9,13 @@ function norm(s: string) {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 }
 
-export function ExercisePicker({ open, onClose, onPick, selected = [], title = 'Escolher exercício' }: {
+export function ExercisePicker({ open, onClose, onPick, selected = [], title = 'Escolher exercício', ownerId }: {
   open: boolean
   onClose: () => void
   onPick: (id: string) => void
   selected?: string[]
   title?: string
+  ownerId?: string
 }) {
   const { me } = useAuth()
   const all = useExercises()
@@ -37,7 +38,7 @@ export function ExercisePicker({ open, onClose, onPick, selected = [], title = '
     const name = q.trim()
     if (!name) return
     const id = `c-${uid()}`
-    await save('exercises', { id, owner_id: me, name, muscle: newMuscle, updated_at: '', deleted: false })
+    await save('exercises', { id, owner_id: ownerId ?? me, name, muscle: newMuscle, updated_at: '', deleted: false })
     onPick(id)
     setQ('')
   }

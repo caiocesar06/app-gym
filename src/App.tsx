@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router'
-import { cx } from './components/ui'
+import { Button, Card, cx, Input, Label } from './components/ui'
 import { RestTimerProvider } from './components/RestTimer'
 import { AuthProvider, useAuth } from './lib/auth'
 import { db } from './lib/db'
@@ -32,9 +32,10 @@ export default function App() {
 }
 
 function Gate() {
-  const { status } = useAuth()
+  const { status, passwordRecovery, clearPasswordRecovery } = useAuth()
   if (status === 'loading') return <div className="grid min-h-dvh place-items-center text-zinc-500">Carregando…</div>
   if (status === 'out') return <Login />
+  if (passwordRecovery) return <PasswordRecoveryScreen onDone={clearPasswordRecovery} />
   return (
     <Layout>
       <Routes>
@@ -50,6 +51,100 @@ function Gate() {
         <Route path="*" element={<Home />} />
       </Routes>
     </Layout>
+  )
+}
+
+function PasswordRecoveryScreen({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  const mismatch = confirmPassword.length > 0 && password !== confirmPassword
+
+  async function submit() {
+    if (!supabase) return
+    if (password.length < 6) return setMsg('A senha precisa ter pelo menos 6 caracteres.')
+    if (password !== confirmPassword) return setMsg('As senhas não coincidem.')
+    setBusy(true)
+    setMsg('')
+    try {
+      const { error } = await supabase.auth.updateUser({ password })
+      if (error) {
+        setMsg(
+          /same_password|different from the old/i.test(error.message)
+            ? 'Escolha uma senha diferente da anterior.'
+            : /fetch|network|failed/i.test(error.message)
+              ? 'Sem conexão com o servidor. Tente novamente com internet.'
+              : error.message,
+        )
+        return
+      }
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash)
+      onDone()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 px-6 py-8">
+      <div className="text-center">
+        <img src="icon.svg" alt="" className="mx-auto mb-4 h-16 w-16" />
+        <h1 className="text-2xl font-bold">Nova senha</h1>
+        <p className="mt-1 text-sm text-zinc-500">Escolha uma nova senha para acessar sua conta.</p>
+      </div>
+      <Card>
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
+        >
+          <label className="block">
+            <Label>Nova senha</Label>
+            <Input
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Mínimo de 6 caracteres"
+            />
+          </label>
+          <label className="block">
+            <Label>Confirmar nova senha</Label>
+            <Input
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={6}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Repita a nova senha"
+            />
+            {mismatch && <span className="mt-1 block text-xs text-red-600 dark:text-red-400">As senhas não coincidem.</span>}
+          </label>
+          {msg && <p className="rounded-xl bg-red-500/10 p-2.5 text-center text-xs text-red-600 dark:text-red-400">{msg}</p>}
+          <Button variant="primary" size="lg" className="w-full" disabled={busy || password.length < 6 || password !== confirmPassword}>
+            {busy ? 'Salvando…' : 'Salvar nova senha'}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full"
+            onClick={() => {
+              window.history.replaceState(null, '', window.location.pathname + window.location.hash)
+              onDone()
+            }}
+          >
+            Agora não
+          </Button>
+        </form>
+      </Card>
+    </div>
   )
 }
 

@@ -22,6 +22,7 @@ export default function Workout() {
   const nav = useNavigate()
   const timer = useRestTimer()
   const settings = useProfile(me)?.settings
+  const ownerProfile = useProfile(s?.owner_id ?? me)
   const [adding, setAdding] = useState(false)
   const [swapFor, setSwapFor] = useState<Entry | null>(null)
 
@@ -119,6 +120,7 @@ export default function Workout() {
           total={session.entries.length}
           slot={slotOf(e)}
           last={lastEntryFor(done, e.exerciseId, session.id, session.started_at)}
+          personalNote={ownerProfile?.settings?.exerciseNotes?.[e.exerciseId]}
           readOnly={readOnly}
           live={active}
           onChange={(fn) => setEntry(e.id, fn)}
@@ -198,7 +200,7 @@ export default function Workout() {
   )
 }
 
-function EntryCard({ entry: e, name, muscle, index, total, slot, last, readOnly, live, onChange, onSwap, onMove, onRemove, onRest }: {
+function EntryCard({ entry: e, name, muscle, index, total, slot, last, personalNote, readOnly, live, onChange, onSwap, onMove, onRemove, onRest }: {
   entry: Entry
   name: string
   muscle?: string
@@ -206,6 +208,7 @@ function EntryCard({ entry: e, name, muscle, index, total, slot, last, readOnly,
   total: number
   slot?: Slot
   last: ReturnType<typeof lastEntryFor>
+  personalNote?: string
   readOnly: boolean
   live: boolean
   onChange: (fn: (e: Entry) => Entry) => void
@@ -261,6 +264,11 @@ function EntryCard({ entry: e, name, muscle, index, total, slot, last, readOnly,
             </div>
           )}
           {assisted && <div className="mt-1 text-xs text-sky-600 dark:text-sky-400">Contrapeso de ajuda (menor = mais difícil)</div>}
+          {personalNote?.trim() && (
+            <div className="mt-2 rounded-lg border border-sky-500/25 bg-sky-500/10 px-2.5 py-2 text-xs leading-relaxed text-sky-900 dark:border-sky-400/25 dark:bg-sky-400/10 dark:text-sky-200">
+              <span className="font-semibold">Nota pessoal:</span> {personalNote.trim()}
+            </div>
+          )}
           {note && (
             <div className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-xs leading-relaxed text-amber-900 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
               <span className="font-semibold">🎯 Próximo passo:</span> {note}

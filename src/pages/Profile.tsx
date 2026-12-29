@@ -38,7 +38,7 @@ export default function Profile() {
     <Page title="Perfil">
       {noBackend && (
         <div className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
-          <b>Modo local:</b> os dados ficam só neste navegador (sem login e sem sincronização). Configure o Supabase para usar em vários aparelhos.
+          <b>Modo local:</b> os dados ficam só neste navegador (sem login e sem sincronização). Configure o servidor para usar em vários aparelhos.
         </div>
       )}
 
@@ -46,7 +46,7 @@ export default function Profile() {
         <Card className="space-y-2 border-amber-400/50 bg-amber-50 dark:bg-amber-500/10">
           <div className="text-sm font-semibold text-amber-800 dark:text-amber-300">Usando sem conta (só neste aparelho)</div>
           <p className="text-xs text-amber-700 dark:text-amber-400">
-            Seus treinos e fichas estão salvos aqui. Quando o Supabase voltar, entre na sua conta para migrar tudo automaticamente.
+            Seus treinos e fichas estão salvos aqui. Entre na sua conta para sincronizar e manter backup na nuvem.
           </p>
           <Button size="sm" variant="primary" className="w-full" onClick={openLogin}>
             Entrar na minha conta (migrar dados)
@@ -62,7 +62,16 @@ export default function Profile() {
         {email && <div className="text-sm text-zinc-500">E-mail: {email}</div>}
         <label className="block">
           <Label hint="seu treinador também vê">Restrições e observações</Label>
-          <LazyInput multiline value={profile.notes} placeholder="Ex.: dor no joelho esquerdo, evitar supino com barra (punho)…" onCommit={(v) => setProfile({ notes: v.trim() })} />
+          <LazyInput multiline value={profile.notes} placeholder="Ex.: dor no joelho, preferência por halteres, cuidados ou restrições…" onCommit={(v) => setProfile({ notes: v.trim() })} />
+        </label>
+        <label className="block">
+          <Label hint="aparece no Início; seu treinador também pode personalizar">Orientações / lembretes do Início</Label>
+          <LazyInput
+            multiline
+            value={st.coachNote ?? ''}
+            placeholder="Ex.: foco da fase, metas da semana, lembretes pessoais…"
+            onCommit={(v) => setSettings({ coachNote: v.trim() || undefined })}
+          />
         </label>
       </Card>
 
@@ -120,6 +129,7 @@ export default function Profile() {
         <div className="border-t border-zinc-200 pt-3 dark:border-zinc-800">
           <ImportSection ownerId={me} />
         </div>
+        {!local && <ChangePassword />}
         {!local && (
           <Button
             className="w-full"
@@ -221,7 +231,7 @@ function SyncSection({ offlineSession, onReconnect }: { offlineSession: boolean;
       <div className="font-bold">Sincronização</div>
       {offlineSession && (
         <div className="rounded-lg bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-300">
-          Você está em sessão offline porque o Supabase não respondeu. Seus treinos ficam salvos localmente até reconectar.
+          Você está em sessão offline porque o servidor não respondeu. Seus treinos ficam salvos localmente até reconectar.
         </div>
       )}
       <div className="text-sm">
@@ -237,6 +247,111 @@ function SyncSection({ offlineSession, onReconnect }: { offlineSession: boolean;
         )}
       </div>
     </Card>
+  )
+}
+
+function ChangePassword() {
+  const [open, setOpen] = useState(false)
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+
+  if (!open) {
+    return (
+      <Button className="w-full" onClick={() => setOpen(true)}>
+        Alterar senha
+      </Button>
+    )
+  }
+
+  const mismatch = confirmPassword.length > 0 && password !== confirmPassword
+
+  async function submit() {
+    if (!supabase) return
+    if (password.length < 6) {
+      setMsg({ kind: 'err', text: 'A nova senha precisa ter pelo menos 6 caracteres.' })
+      return
+    }
+    if (password !== confirmPassword) {
+      setMsg({ kind: 'err', text: 'As senhas não coincidem.' })
+      return
+    }
+    setBusy(true)
+    setMsg(null)
+    try {
+      const { error } = await supabase.auth.updateUser({ password })
+      if (error) {
+        const m = error.message
+        setMsg({
+          kind: 'err',
+          text: /same_password|different from the old/i.test(m)
+            ? 'A nova senha precisa ser diferente da atual.'
+            : /password should be at least/i.test(m)
+              ? 'A senha precisa ter pelo menos 6 caracteres.'
+              : /fetch|network|failed/i.test(m)
+                ? 'Sem conexão com o servidor. Tente novamente com internet.'
+                : m,
+        })
+        return
+      }
+      setPassword('')
+      setConfirmPassword('')
+      setMsg({ kind: 'ok', text: 'Senha atualizada com sucesso.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form
+      className="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void submit()
+      }}
+    >
+      <div className="text-sm font-semibold">Alterar senha</div>
+      <Input
+        type="password"
+        autoComplete="new-password"
+        minLength={6}
+        placeholder="Nova senha (mín. 6 caracteres)"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+      />
+      <Input
+        type="password"
+        autoComplete="new-password"
+        minLength={6}
+        placeholder="Confirmar nova senha"
+        value={confirmPassword}
+        onChange={(e) => setConfirmPassword(e.target.value)}
+      />
+      {mismatch && <p className="text-xs text-red-600 dark:text-red-400">As senhas não coincidem.</p>}
+      {msg && (
+        <p className={msg.kind === 'ok' ? 'text-xs text-emerald-600 dark:text-emerald-400' : 'text-xs text-red-600 dark:text-red-400'}>
+          {msg.text}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          className="flex-1"
+          onClick={() => {
+            setOpen(false)
+            setPassword('')
+            setConfirmPassword('')
+            setMsg(null)
+          }}
+        >
+          Fechar
+        </Button>
+        <Button type="submit" variant="primary" className="flex-1" disabled={busy || password.length < 6 || password !== confirmPassword}>
+          {busy ? 'Salvando…' : 'Salvar senha'}
+        </Button>
+      </div>
+    </form>
   )
 }
 
@@ -289,7 +404,7 @@ function ImportSection({ ownerId }: { ownerId: string }) {
       setMsg({
         kind: 'ok',
         text: parts.length
-          ? `Importado de ${r.source === 'claude-artifact' ? 'Ficha do Caio (artifact)' : 'backup do app'}: ${parts.join(', ')}${skipped}.`
+          ? `Importado com sucesso: ${parts.join(', ')}${skipped}.`
           : `Nada novo para importar${skipped}.`,
       })
       setText('')
@@ -305,7 +420,7 @@ function ImportSection({ ownerId }: { ownerId: string }) {
     <div className="space-y-2">
       <div className="text-sm font-semibold">Importar histórico / backup (.json)</div>
       <p className="text-xs text-zinc-500">
-        Aceita backups deste app ou o JSON exportado do artifact &ldquo;Ficha do Caio&rdquo;. Duplicatas são ignoradas automaticamente.
+        Aceita backups (.json) exportados por este app. Duplicatas são ignoradas automaticamente.
       </p>
       <input
         ref={fileRef}

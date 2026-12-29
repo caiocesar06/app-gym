@@ -15,6 +15,7 @@ export function DayDetails({
   day,
   exMap,
   doneSessions,
+  exerciseNotes,
   badge,
   subtitle,
   action,
@@ -24,6 +25,7 @@ export function DayDetails({
   day: Day
   exMap: Map<string, Exercise>
   doneSessions: Session[]
+  exerciseNotes?: Record<string, string>
   badge?: { label: string; tone?: 'emerald' | 'zinc' | 'sky' | 'amber' }
   subtitle?: string
   action?: ReactNode
@@ -196,6 +198,12 @@ export function DayDetails({
                     {sl.note && (
                       <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-xs leading-relaxed text-amber-900 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
                         <span className="font-semibold">🎯 Próximo passo:</span> {sl.note}
+                      </div>
+                    )}
+
+                    {shownId && exerciseNotes?.[shownId]?.trim() && (
+                      <div className="rounded-lg border border-sky-500/25 bg-sky-500/10 px-2.5 py-2 text-xs leading-relaxed text-sky-900 dark:border-sky-400/25 dark:bg-sky-400/10 dark:text-sky-200">
+                        <span className="font-semibold">Nota pessoal:</span> {exerciseNotes[shownId].trim()}
                       </div>
                     )}
 

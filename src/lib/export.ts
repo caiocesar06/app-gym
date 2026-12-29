@@ -180,6 +180,10 @@ export async function buildFullMarkdown(ownerId: string, opts?: { sessionLimit?:
   lines.push(`# Ficha de Treino${ownerName ? ` — ${ownerName}` : ''}`)
   lines.push('', `> Exportado em ${new Date().toLocaleDateString('pt-BR')} · Semana atual: ${snap.stats.thisWeek} treino(s) · Últimos 7 dias: ${snap.stats.last7Days} · Total: ${snap.stats.totalDone}`)
 
+  if (snap.profile?.settings?.coachNote?.trim()) {
+    lines.push('', '## Orientações', '', snap.profile.settings.coachNote.trim())
+  }
+
   if (snap.profile?.notes?.trim()) {
     lines.push('', '## Restrições e observações', '', snap.profile.notes.trim())
   }

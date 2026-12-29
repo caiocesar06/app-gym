@@ -39,7 +39,7 @@ const GUIDES: Record<string, ExerciseGuide> = {
     target: 'Peitoral médio',
     secondary: 'Tríceps, deltoide anterior',
     how: 'Posicione o banco reto com a barra descendo na linha dos mamilos. Controle a descida até perto do peito e empurre sem travar totalmente os cotovelos.',
-    tip: 'Se sentir incômodo no punho por ser barra reta, prefira halteres ou máquina.',
+    tip: 'Controle a descida sem travar totalmente os cotovelos no topo.',
   },
   'g-crucifixo-maquina-peck-deck': {
     target: 'Peitoral (adução horizontal)',
@@ -195,7 +195,7 @@ const GUIDES: Record<string, ExerciseGuide> = {
     target: 'Bíceps braquial',
     secondary: 'Braquial, antebraço',
     how: 'Cotovelos estáveis ao lado do corpo, suba a barra W sem balançar o tronco e desça em 2–3 s até estender quase por completo.',
-    tip: 'A angulação da barra W reduz a sobrecarga no punho comparada à barra reta.',
+    tip: 'Evite balançar o tronco para subir a barra; mantenha o abdômen firme.',
   },
   'g-rosca-direta-com-halteres': {
     target: 'Bíceps braquial',
@@ -286,13 +286,13 @@ const GUIDES: Record<string, ExerciseGuide> = {
     target: 'Extensores do antebraço e braquiorradial',
     secondary: 'Bíceps',
     how: 'Pegada pronada (palmas para baixo) na barra W. Cotovelos fixos ao lado do corpo, suba e desça controlado em 2 s.',
-    tip: 'A barra W alivia o desconforto nos punhos.',
+    tip: 'Controle bem a descida em 2 s sem jogar o tronco para trás.',
   },
   'g-rosca-inversa': {
     target: 'Extensores do antebraço e braquiorradial',
     secondary: 'Bíceps',
     how: 'Pegada pronada (palmas para baixo). Mantenha os cotovelos estáveis e controle bem o retorno.',
-    tip: 'Prefira a barra W para poupar os punhos.',
+    tip: 'Mantenha os cotovelos firmes e evite roubar com o tronco.',
   },
   'g-rosca-de-punho': {
     target: 'Flexores do antebraço',
@@ -311,12 +311,12 @@ const GUIDES: Record<string, ExerciseGuide> = {
     target: 'Quadríceps',
     secondary: 'Glúteos',
     how: 'Costas e lombar totalmente apoiadas no encosto, pés na largura dos ombros. Desça em 2–3 s com boa amplitude e empurre pelo meio do pé.',
-    tip: 'Solte o ar ao empurrar (evite prender a respiração) e descanse sentado se sentir tontura.',
+    tip: 'Solte o ar ao empurrar (evite prender a respiração) e mantenha os joelhos alinhados.',
   },
   'g-agachamento-no-smith': {
     target: 'Quadríceps e glúteos',
     how: 'Pés ligeiramente à frente da barra, coluna neutra. Desça controlado até pelo menos 90° nos joelhos e suba soltando o ar.',
-    tip: 'Trave bem a barra ao finalizar e não levante rápido se sentir tontura.',
+    tip: 'Trave bem a barra ao finalizar e mantenha a coluna neutra durante toda a série.',
   },
   'g-agachamento-livre': {
     target: 'Quadríceps e glúteos',
@@ -333,7 +333,7 @@ const GUIDES: Record<string, ExerciseGuide> = {
   'g-leg-press-horizontal': {
     target: 'Quadríceps e glúteos (varia com altura dos pés)',
     how: 'Pés baixos = mais quadríceps; pés altos e afastados = mais glúteo e posterior. Empurre sem travar completamente os joelhos no topo.',
-    tip: 'Muito mais amigável à pressão arterial do que o leg press 45°. Solte o ar ao empurrar.',
+    tip: 'Excelente opção estável para variar o estímulo de membros inferiores. Solte o ar ao empurrar.',
   },
   'g-hack-invertido': {
     target: 'Glúteos e posterior (com suporte de quadríceps)',
@@ -348,7 +348,7 @@ const GUIDES: Record<string, ExerciseGuide> = {
   'g-afundo': {
     target: 'Quadríceps e glúteos (unilateral)',
     how: 'Um pé à frente e outro atrás. Desça o joelho de trás em direção ao chão mantendo o tronco estável e empurre com a perna da frente.',
-    tip: 'Dê passos firmes e descanse sentado se sentir tontura.',
+    tip: 'Dê passos firmes e mantenha o joelho da frente alinhado com o pé.',
   },
   'g-bulgaro': {
     target: 'Glúteos e quadríceps (unilateral)',
@@ -360,18 +360,18 @@ const GUIDES: Record<string, ExerciseGuide> = {
   'g-cadeira-flexora': {
     target: 'Posterior de coxa (isquiotibiais)',
     how: 'Ajuste o rolo acima do calcanhar e trave bem a almofada sobre as coxas. Flexione o joelho até o fim e retorne devagar.',
-    tip: 'Trabalha o posterior em posição alongada e reduz queda de pressão ao levantar.',
+    tip: 'Trabalha o posterior em posição alongada com excelente estabilidade.',
   },
   'g-mesa-flexora': {
     target: 'Posterior de coxa (isquiotibiais)',
     how: 'Deite de barriga para baixo com o joelho na linha do eixo da máquina. Flexione até perto do glúteo mantendo o quadril colado no banco.',
-    tip: 'Evite levantar o quadril do banco; ao acabar, sente-se alguns segundos antes de levantar.',
+    tip: 'Evite levantar o quadril do banco durante a flexão.',
   },
   'g-stiff-com-halteres': {
     target: 'Posterior de coxa e glúteos',
     secondary: 'Eretores da espinha',
     how: 'Joelhos levemente flexionados e fixos, coluna neutra. Empurre o quadril para trás descendo os halteres rente às pernas até alongar o posterior e suba contraindo o glúteo.',
-    tip: 'Não precisa ir até o chão; pare quando o quadril parar de ir para trás. Descanse sentado se sentir tontura.',
+    tip: 'Não precisa ir até o chão; pare quando o quadril parar de ir para trás.',
   },
   'g-stiff': {
     target: 'Posterior de coxa e glúteos',
@@ -383,7 +383,7 @@ const GUIDES: Record<string, ExerciseGuide> = {
     target: 'Posterior de coxa e glúteos',
     secondary: 'Eretores da espinha',
     how: 'Coluna neutra e joelhos levemente dobrados. Desça a barra rente às coxas empurrando o quadril para trás e suba firme.',
-    tip: 'Descanse sentado alguns segundos se sentir tontura.',
+    tip: 'Pare a descida antes da lombar arredondar e suba contraindo o glúteo.',
   },
   'g-levantamento-terra-romeno': {
     target: 'Posterior de coxa e glúteos',
@@ -500,7 +500,7 @@ const GUIDES: Record<string, ExerciseGuide> = {
   },
 }
 
-// Aliases para exercícios customizados já existentes na conta do Caio no Supabase
+// Aliases de compatibilidade para IDs customizados legados
 const ALIASES: Record<string, string> = {
   'c-remada-articulada': 'g-remada-articulada',
   'c-paralela-graviton': 'g-paralelas-assistidas-graviton',

@@ -170,7 +170,7 @@ export async function importJsonData(rawText: string, ownerId: string): Promise<
   if (isAppBackup(parsed)) {
     return importAppBackup(parsed, ownerId)
   }
-  throw new Error('Formato JSON não reconhecido. Use um backup deste app ou a exportação do artifact "Ficha do Caio".')
+  throw new Error('Formato JSON não reconhecido. Use um backup exportado por este app.')
 }
 
 async function importArtifactSessions(items: ArtifactSession[], ownerId: string): Promise<ImportResult> {
@@ -289,7 +289,7 @@ async function importArtifactSessions(items: ArtifactSession[], ownerId: string)
       finished_at: finishedAt,
       entries,
       cardio,
-      notes: 'Importado do artifact "Ficha do Caio".',
+      notes: 'Importado de backup legado.',
       updated_at: '',
       deleted: false,
     }

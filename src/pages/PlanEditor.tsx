@@ -226,6 +226,7 @@ export default function PlanEditor() {
       <ExercisePicker
         open={!!adding}
         onClose={() => setAdding(null)}
+        ownerId={p.owner_id}
         onPick={(exId) => {
           const dayId = adding!
           const s = { ...blankSlot(), label: exName(ex, exId), options: [exId], rest: defaultRest(false, settings) }
@@ -238,6 +239,7 @@ export default function PlanEditor() {
       {editing && editingSlot && (
         <SlotSheet
           slot={editingSlot}
+          ownerId={p.owner_id}
           onClose={() => setEditing(null)}
           onChange={(fn) => setSlot(editing.dayId, editing.slotId, fn)}
           onDelete={() => {
@@ -250,8 +252,9 @@ export default function PlanEditor() {
   )
 }
 
-function SlotSheet({ slot, onClose, onChange, onDelete }: {
+function SlotSheet({ slot, ownerId, onClose, onChange, onDelete }: {
   slot: Slot
+  ownerId: string
   onClose: () => void
   onChange: (fn: (s: Slot) => Slot) => void
   onDelete: () => void
@@ -259,7 +262,27 @@ function SlotSheet({ slot, onClose, onChange, onDelete }: {
   const ex = useExercises()
   const { me } = useAuth()
   const settings = useProfile(me)?.settings
+  const ownerProfile = useProfile(ownerId)
   const [picking, setPicking] = useState(false)
+  const mainExId = slot.options[0]
+  const personalNote = mainExId ? (ownerProfile?.settings?.exerciseNotes?.[mainExId] ?? '') : ''
+
+  function savePersonalNote(v: string) {
+    if (!mainExId) return
+    const trimmed = v.trim()
+    void mutate('profiles', ownerId, (cur) => {
+      const nextNotes = { ...(cur.settings?.exerciseNotes ?? {}) }
+      if (trimmed) nextNotes[mainExId] = trimmed
+      else delete nextNotes[mainExId]
+      return {
+        ...cur,
+        settings: {
+          ...cur.settings,
+          exerciseNotes: Object.keys(nextNotes).length ? nextNotes : undefined,
+        },
+      }
+    })
+  }
 
   return (
     <Sheet open onClose={onClose} title={slot.options[0] ? exName(ex, slot.options[0]) : 'Exercício'}>
@@ -312,9 +335,21 @@ function SlotSheet({ slot, onClose, onChange, onDelete }: {
         </div>
 
         <label className="block">
-          <Label hint="opcional">Observação</Label>
+          <Label hint="opcional">Observação neste treino</Label>
           <LazyInput value={slot.note ?? ''} placeholder="Ex.: banco a 30°, pegada neutra" onCommit={(v) => onChange((s) => ({ ...s, note: v || undefined }))} />
         </label>
+
+        {mainExId && ownerProfile && (
+          <label className="block">
+            <Label hint="vale para este perfil em qualquer ficha">Nota pessoal deste exercício (perfil)</Label>
+            <LazyInput
+              multiline
+              value={personalNote}
+              placeholder="Ex.: ajuste do banco, cue pessoal, cuidado específico…"
+              onCommit={savePersonalNote}
+            />
+          </label>
+        )}
 
         <div className="flex gap-2 pt-2">
           <Button variant="danger" onClick={() => confirm('Remover este exercício do dia?') && onDelete()}>{Icons.trash} Remover</Button>
@@ -325,6 +360,7 @@ function SlotSheet({ slot, onClose, onChange, onDelete }: {
       <ExercisePicker
         open={picking}
         onClose={() => setPicking(false)}
+        ownerId={ownerId}
         selected={slot.options}
         title="Opção de troca"
         onPick={(id) => {

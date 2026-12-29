@@ -7,39 +7,82 @@ export default function Login() {
   const { enterLocalMode, canCancelLogin, cancelLogin } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [mode, setMode] = useState<'in' | 'up'>('in')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [mode, setMode] = useState<'in' | 'up' | 'reset'>('in')
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState('')
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
   async function submit() {
-    if (!supabase || !email.trim() || !password) return
-    setBusy(true)
-    setMsg('')
+    if (!supabase || !email.trim()) return
     const mail = email.trim()
+
+    if (mode === 'reset') {
+      setBusy(true)
+      setMsg(null)
+      try {
+        const { error } = await supabase.auth.resetPasswordForEmail(mail, {
+          redirectTo: window.location.origin + window.location.pathname,
+        })
+        if (error) {
+          setMsg({ kind: 'err', text: traduz(error.message) })
+        } else {
+          setMsg({
+            kind: 'ok',
+            text: 'Se existir uma conta com esse e-mail, enviamos um link de recuperação. Confira também a caixa de spam.',
+          })
+        }
+      } catch (e) {
+        setMsg({ kind: 'err', text: traduz(e instanceof Error ? e.message : String(e)) })
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+
+    if (!password) return
+    if (mode === 'up' && password !== confirmPassword) {
+      setMsg({ kind: 'err', text: 'As senhas não coincidem.' })
+      return
+    }
+
+    setBusy(true)
+    setMsg(null)
     try {
       if (mode === 'in') {
         const { error } = await supabase.auth.signInWithPassword({ email: mail, password })
-        if (error) setMsg(traduz(error.message))
+        if (error) setMsg({ kind: 'err', text: traduz(error.message) })
       } else {
         const { data, error } = await supabase.auth.signUp({ email: mail, password })
-        if (error) return setMsg(traduz(error.message))
+        if (error) return setMsg({ kind: 'err', text: traduz(error.message) })
         if (!data.session) {
-          setMsg('Conta criada, mas o Supabase pediu confirmação por e-mail. Desative "Confirm email" em Authentication → Providers → Email no painel do Supabase.')
+          setMsg({
+            kind: 'ok',
+            text: 'Conta criada! Confira seu e-mail para ativar o acesso antes de entrar.',
+          })
         }
       }
     } catch (e) {
-      setMsg(traduz(e instanceof Error ? e.message : String(e)))
+      setMsg({ kind: 'err', text: traduz(e instanceof Error ? e.message : String(e)) })
     } finally {
       setBusy(false)
     }
   }
+
+  const mismatch = mode === 'up' && confirmPassword.length > 0 && password !== confirmPassword
+  const submitDisabled =
+    busy ||
+    !email.trim() ||
+    (mode !== 'reset' && password.length < 6) ||
+    (mode === 'up' && password !== confirmPassword)
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 px-6 py-8">
       <div className="text-center">
         <img src="icon.svg" alt="" className="mx-auto mb-4 h-20 w-20" />
         <h1 className="text-2xl font-bold">Ficha de Treino</h1>
-        <p className="mt-1 text-zinc-500">Monte sua ficha e registre seus treinos.</p>
+        <p className="mt-1 text-zinc-500">
+          {mode === 'reset' ? 'Informe seu e-mail para redefinir a senha.' : 'Monte sua ficha e registre seus treinos.'}
+        </p>
       </div>
 
       <form className="space-y-3" onSubmit={(e) => (e.preventDefault(), void submit())}>
@@ -54,35 +97,77 @@ export default function Login() {
             placeholder="voce@email.com"
           />
         </label>
-        <label className="block">
-          <Label>Senha</Label>
-          <Input
-            type="password"
-            autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
-            required
-            minLength={6}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Mínimo de 6 caracteres"
-          />
-        </label>
-        <Button variant="primary" size="lg" className="w-full" disabled={busy || password.length < 6}>
-          {busy ? 'Aguarde…' : mode === 'in' ? 'Entrar' : 'Criar conta'}
+        {mode !== 'reset' && (
+          <label className="block">
+            <Label>Senha</Label>
+            <Input
+              type="password"
+              autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+              required
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Mínimo de 6 caracteres"
+            />
+          </label>
+        )}
+        {mode === 'up' && (
+          <label className="block">
+            <Label>Confirmar senha</Label>
+            <Input
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={6}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Repita a senha"
+            />
+            {mismatch && <span className="mt-1 block text-xs text-red-600 dark:text-red-400">As senhas não coincidem.</span>}
+          </label>
+        )}
+        <Button variant="primary" size="lg" className="w-full" disabled={submitDisabled}>
+          {busy ? 'Aguarde…' : mode === 'in' ? 'Entrar' : mode === 'up' ? 'Criar conta' : 'Enviar link de recuperação'}
         </Button>
+        {mode === 'in' && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="w-full"
+            onClick={() => {
+              setMode('reset')
+              setMsg(null)
+            }}
+          >
+            Esqueci minha senha
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"
           className="w-full"
           onClick={() => {
             setMode(mode === 'in' ? 'up' : 'in')
-            setMsg('')
+            setConfirmPassword('')
+            setMsg(null)
           }}
         >
           {mode === 'in' ? 'Primeiro acesso? Criar conta' : 'Já tenho conta — Entrar'}
         </Button>
       </form>
 
-      {msg && <p className="rounded-xl bg-red-500/10 p-3 text-center text-sm text-red-600 dark:text-red-400">{msg}</p>}
+      {msg && (
+        <p
+          className={
+            msg.kind === 'ok'
+              ? 'rounded-xl bg-emerald-500/10 p-3 text-center text-sm text-emerald-700 dark:text-emerald-400'
+              : 'rounded-xl bg-red-500/10 p-3 text-center text-sm text-red-600 dark:text-red-400'
+          }
+        >
+          {msg.text}
+        </p>
+      )}
 
       <div className="space-y-2 border-t border-zinc-200 pt-4 text-center dark:border-zinc-800">
         {canCancelLogin && (
@@ -104,12 +189,12 @@ export default function Login() {
 function traduz(m: string) {
   if (/invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos (se for seu primeiro acesso, toque em "Criar conta").'
   if (/user already registered/i.test(m)) return 'Este e-mail já tem conta. Toque em "Já tenho conta — Entrar".'
-  if (/email logins are disabled|email provider/i.test(m)) return 'No Supabase (Authentication → Providers → Email), deixe "Enable Email provider" LIGADO e desligue apenas "Confirm email".'
+  if (/email logins are disabled|email provider/i.test(m)) return 'O login por e-mail está temporariamente indisponível. Tente novamente mais tarde.'
   if (/password should be at least/i.test(m)) return 'A senha precisa ter pelo menos 6 caracteres.'
-  if (/rate limit|security purposes/i.test(m)) return 'Muitas tentativas. Espere um minuto e tente de novo.'
+  if (/rate limit|security purposes|too many/i.test(m)) return 'Muitas tentativas. Espere alguns minutos e tente de novo.'
   if (/fetch|network|failed to fetch|load failed|timeout/i.test(m)) {
     return navigator.onLine
-      ? 'Não foi possível conectar ao servidor. O banco de dados (Supabase) pode estar pausado ou fora do ar — reative no painel do Supabase ou use o modo só neste aparelho abaixo.'
+      ? 'Não foi possível conectar ao servidor agora. Tente novamente em instantes ou use o modo só neste aparelho abaixo.'
       : 'Sem internet. Para entrar na conta pela primeira vez é preciso conexão — ou use o modo só neste aparelho abaixo.'
   }
   return m

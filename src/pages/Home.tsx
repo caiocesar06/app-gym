@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { DayDetails } from '../components/DayDetails'
 import { useRestTimer } from '../components/RestTimer'
-import { Button, Card, cx, Empty, Input, Page } from '../components/ui'
+import { Button, Card, cx, Empty, Input, Label, LazyInput, Page } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import type { Day, Plan, Session } from '../lib/db'
 import { useExercises, usePlans, useProfile, useSessions } from '../lib/hooks'
-import { remove, save } from '../lib/repo'
+import { mutate, remove, save } from '../lib/repo'
 import { durationMin, fmtDate, newSession, nextDay, weekStart } from '../lib/workout'
 
 function hasProgress(s: Session) {
@@ -155,6 +155,7 @@ export default function Home() {
             day={previewDay}
             exMap={ex}
             doneSessions={done}
+            exerciseNotes={profile?.settings?.exerciseNotes}
             subtitle={plan.name}
             collapsible
             defaultExpanded={false}
@@ -225,10 +226,52 @@ export default function Home() {
         </div>
       )}
 
-      {profile?.notes && (
+      {mine && profile?.settings?.coachNote?.trim() && (
+        <Card className="border-sky-300 bg-sky-50 dark:border-sky-500/30 dark:bg-sky-500/10">
+          <div className="text-sm font-semibold text-sky-700 dark:text-sky-400">Orientações</div>
+          <p className="mt-1 whitespace-pre-line text-sm">{profile.settings.coachNote.trim()}</p>
+        </Card>
+      )}
+
+      {mine && profile?.notes && (
         <Card className="border-amber-300 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10">
           <div className="text-sm font-semibold text-amber-700 dark:text-amber-400">Restrições e observações</div>
           <p className="mt-1 whitespace-pre-line text-sm">{profile.notes}</p>
+        </Card>
+      )}
+
+      {!mine && profile && (
+        <Card className="space-y-3 border-sky-300/70 bg-sky-50/50 dark:border-sky-500/30 dark:bg-sky-500/5">
+          <div className="font-bold">Textos pessoais de {name || 'aluno'}</div>
+          <label className="block">
+            <Label>Orientações para o Início</Label>
+            <LazyInput
+              multiline
+              value={profile.settings?.coachNote ?? ''}
+              placeholder="Recado, foco da fase, metas ou lembretes para aparecer no Início do aluno…"
+              onCommit={(v) =>
+                mutate('profiles', viewing, (cur) => ({
+                  ...cur,
+                  settings: { ...cur.settings, coachNote: v.trim() || undefined },
+                }))
+              }
+            />
+          </label>
+          <label className="block">
+            <Label>Restrições e observações</Label>
+            <LazyInput
+              multiline
+              value={profile.notes}
+              placeholder="Ex.: dor no joelho, evitar barra reta, cuidados específicos…"
+              onCommit={(v) =>
+                mutate('profiles', viewing, (cur) => ({
+                  ...cur,
+                  notes: v.trim(),
+                }))
+              }
+            />
+          </label>
+          <p className="text-xs text-zinc-500">Salvo no perfil do aluno — aparece na tela inicial dele.</p>
         </Card>
       )}
 

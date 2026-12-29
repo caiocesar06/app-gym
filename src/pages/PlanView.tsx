@@ -5,7 +5,7 @@ import { useRestTimer } from '../components/RestTimer'
 import { Badge, Button, Card, cx, Empty, Page } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { db, type Day, type Session } from '../lib/db'
-import { useExercises, usePlan, useSessions } from '../lib/hooks'
+import { useExercises, usePlan, useProfile, useSessions } from '../lib/hooks'
 import { remove, save } from '../lib/repo'
 import { newSession, nextDay } from '../lib/workout'
 
@@ -17,6 +17,7 @@ export default function PlanView() {
   const { id } = useParams()
   const { me, viewing } = useAuth()
   const plan = usePlan(id)
+  const profile = useProfile(viewing)
   const sessions = useSessions(viewing)
   const ex = useExercises()
   const nav = useNavigate()
@@ -168,6 +169,7 @@ export default function PlanView() {
             day={d}
             exMap={ex}
             doneSessions={done}
+            exerciseNotes={profile?.settings?.exerciseNotes}
             collapsible
             defaultExpanded={true}
             badge={
