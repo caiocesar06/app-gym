@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Component, useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router'
 import { Button, Card, cx, Input, Label } from './components/ui'
 import { RestTimerProvider } from './components/RestTimer'
@@ -19,15 +19,48 @@ import SessionDetail from './pages/SessionDetail'
 import Progress from './pages/Progress'
 import Profile from './pages/Profile'
 
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null }
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  componentDidCatch(error: Error) {
+    console.error('Erro inesperado na interface:', error)
+  }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 px-6 py-8 text-center">
+        <h1 className="text-xl font-bold">Algo deu errado</h1>
+        <p className="text-sm text-zinc-500">Seus treinos continuam salvos neste aparelho.</p>
+        <div className="flex flex-col gap-2">
+          <Button
+            variant="primary"
+            onClick={() => {
+              this.setState({ error: null })
+              window.location.hash = '#/'
+            }}
+          >
+            Voltar ao início
+          </Button>
+          <Button onClick={() => window.location.reload()}>Recarregar app</Button>
+        </div>
+      </div>
+    )
+  }
+}
+
 export default function App() {
   return (
-    <AuthProvider>
-      <RestTimerProvider>
-        <HashRouter>
-          <Gate />
-        </HashRouter>
-      </RestTimerProvider>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <RestTimerProvider>
+          <HashRouter>
+            <Gate />
+          </HashRouter>
+        </RestTimerProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   )
 }
 
@@ -55,6 +88,7 @@ function Gate() {
 }
 
 function PasswordRecoveryScreen({ onDone }: { onDone: () => void }) {
+  const { signOut } = useAuth()
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -64,7 +98,7 @@ function PasswordRecoveryScreen({ onDone }: { onDone: () => void }) {
 
   async function submit() {
     if (!supabase) return
-    if (password.length < 6) return setMsg('A senha precisa ter pelo menos 6 caracteres.')
+    if (password.length < 8) return setMsg('A senha precisa ter pelo menos 8 caracteres.')
     if (password !== confirmPassword) return setMsg('As senhas não coincidem.')
     setBusy(true)
     setMsg('')
@@ -92,7 +126,7 @@ function PasswordRecoveryScreen({ onDone }: { onDone: () => void }) {
       <div className="text-center">
         <img src="icon.svg" alt="" className="mx-auto mb-4 h-16 w-16" />
         <h1 className="text-2xl font-bold">Nova senha</h1>
-        <p className="mt-1 text-sm text-zinc-500">Escolha uma nova senha para acessar sua conta.</p>
+        <p className="mt-1 text-sm text-zinc-500">Defina uma nova senha (mín. 8 caracteres) para continuar.</p>
       </div>
       <Card>
         <form
@@ -108,10 +142,10 @@ function PasswordRecoveryScreen({ onDone }: { onDone: () => void }) {
               type="password"
               autoComplete="new-password"
               required
-              minLength={6}
+              minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Mínimo de 6 caracteres"
+              placeholder="Mínimo de 8 caracteres"
             />
           </label>
           <label className="block">
@@ -120,7 +154,7 @@ function PasswordRecoveryScreen({ onDone }: { onDone: () => void }) {
               type="password"
               autoComplete="new-password"
               required
-              minLength={6}
+              minLength={8}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Repita a nova senha"
@@ -128,7 +162,7 @@ function PasswordRecoveryScreen({ onDone }: { onDone: () => void }) {
             {mismatch && <span className="mt-1 block text-xs text-red-600 dark:text-red-400">As senhas não coincidem.</span>}
           </label>
           {msg && <p className="rounded-xl bg-red-500/10 p-2.5 text-center text-xs text-red-600 dark:text-red-400">{msg}</p>}
-          <Button variant="primary" size="lg" className="w-full" disabled={busy || password.length < 6 || password !== confirmPassword}>
+          <Button variant="primary" size="lg" className="w-full" disabled={busy || password.length < 8 || password !== confirmPassword}>
             {busy ? 'Salvando…' : 'Salvar nova senha'}
           </Button>
           <Button
@@ -137,10 +171,10 @@ function PasswordRecoveryScreen({ onDone }: { onDone: () => void }) {
             className="w-full"
             onClick={() => {
               window.history.replaceState(null, '', window.location.pathname + window.location.hash)
-              onDone()
+              void signOut()
             }}
           >
-            Agora não
+            Sair da conta
           </Button>
         </form>
       </Card>

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { ExercisePicker } from '../components/ExercisePicker'
-import { Badge, Button, Card, Empty, IconButton, Icons, Input, Label, LazyInput, NumInput, Page, RestStepper, Sheet, Toggle } from '../components/ui'
+import { Badge, Button, Card, Empty, IconButton, Icons, Label, LazyInput, NumInput, Page, RestStepper, Sheet, Toggle } from '../components/ui'
 import { blankDay, blankSlot } from '../data/templates'
 import { useAuth } from '../lib/auth'
 import { db, type Day, type Plan, type Slot } from '../lib/db'
@@ -28,8 +28,8 @@ export default function PlanEditor() {
   const [adding, setAdding] = useState<string | null>(null) // dayId
   const [openDay, setOpenDay] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
-  const settings = useProfile(me)?.settings
   const ownerProfile = useProfile(plan?.owner_id)
+  const settings = ownerProfile?.settings
 
   if (plan === undefined) return <Page title="Ficha" back="/fichas"><p className="text-zinc-500">Carregando…</p></Page>
   if (!plan || plan.deleted) return <Page title="Ficha" back="/fichas"><Empty>Ficha não encontrada.</Empty></Page>
@@ -260,9 +260,8 @@ function SlotSheet({ slot, ownerId, onClose, onChange, onDelete }: {
   onDelete: () => void
 }) {
   const ex = useExercises()
-  const { me } = useAuth()
-  const settings = useProfile(me)?.settings
   const ownerProfile = useProfile(ownerId)
+  const settings = ownerProfile?.settings
   const [picking, setPicking] = useState(false)
   const mainExId = slot.options[0]
   const personalNote = mainExId ? (ownerProfile?.settings?.exerciseNotes?.[mainExId] ?? '') : ''
@@ -319,7 +318,7 @@ function SlotSheet({ slot, ownerId, onClose, onChange, onDelete }: {
           </label>
           <label className="block">
             <Label>Repetições</Label>
-            <RepsInput value={slot.reps} onChange={(v) => onChange((s) => ({ ...s, reps: v }))} />
+            <LazyInput value={slot.reps} placeholder="8-12" onCommit={(v) => onChange((s) => ({ ...s, reps: v.trim() || '8-12' }))} />
           </label>
         </div>
 
@@ -370,9 +369,4 @@ function SlotSheet({ slot, ownerId, onClose, onChange, onDelete }: {
       />
     </Sheet>
   )
-}
-
-function RepsInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [t, setT] = useState(value)
-  return <Input value={t} placeholder="8-12" onChange={(e) => setT(e.target.value)} onBlur={() => t !== value && onChange(t.trim() || '8-12')} />
 }

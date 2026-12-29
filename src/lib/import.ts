@@ -1,7 +1,10 @@
 import { gid } from '../data/exercises'
 import { REST_HEAVY, REST_NORMAL } from '../data/templates'
-import { db, type Cardio, type Entry, type Exercise, type Plan, type Session, type SetRow } from './db'
+import { db, type Cardio, type Day, type Entry, type Exercise, type Plan, type Session, type SetRow, type Slot } from './db'
 import { save, uid } from './repo'
+import { isValidIso, toMs } from './time'
+
+export const MAX_IMPORT_BYTES = 5 * 1024 * 1024 // 5 MB
 
 export type ImportResult = {
   source: 'app-backup' | 'claude-artifact'
@@ -127,6 +130,14 @@ function parseReps(v: string | number | null | undefined): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+function finiteOrNull(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+
+function clip(v: unknown, max: number, fallback = ''): string {
+  return typeof v === 'string' ? v.slice(0, max) : fallback
+}
+
 function isArtifactArray(data: unknown): data is ArtifactSession[] {
   return (
     Array.isArray(data) &&
@@ -145,7 +156,14 @@ function isArtifactArray(data: unknown): data is ArtifactSession[] {
   )
 }
 
-function isAppBackup(data: unknown): data is { sessions?: Session[]; plans?: Plan[]; exercises?: Exercise[] } {
+type AppBackupPayload = {
+  summary?: { ownerId?: string }
+  sessions?: unknown[]
+  plans?: unknown[]
+  exercises?: unknown[]
+}
+
+function isAppBackup(data: unknown): data is AppBackupPayload {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return false
   const obj = data as Record<string, unknown>
   return Array.isArray(obj.sessions) || Array.isArray(obj.plans)
@@ -157,6 +175,10 @@ function humanizeSlug(slug: string): string {
 }
 
 export async function importJsonData(rawText: string, ownerId: string): Promise<ImportResult> {
+  if (rawText.length > MAX_IMPORT_BYTES) {
+    throw new Error('Arquivo muito grande (máximo 5 MB).')
+  }
+
   let parsed: unknown
   try {
     parsed = JSON.parse(rawText)
@@ -196,14 +218,14 @@ async function importArtifactSessions(items: ArtifactSession[], ownerId: string)
     }
     const finishedAt = new Date(finishedMs).toISOString()
 
-    // Corrige treinos que ficaram abertos de um dia para o outro no artifact (> 4 h ou negativo).
+    // Corrige treinos que ficaram abertos de um dia para o outro (> 4 h ou negativo).
     let startedAt = item.startedAt ? new Date(item.startedAt).toISOString() : new Date(finishedMs - 60 * 60 * 1000).toISOString()
     const startedMs = new Date(startedAt).getTime()
     if (!Number.isFinite(startedMs) || finishedMs - startedMs > 4 * 3600 * 1000 || finishedMs < startedMs) {
       startedAt = new Date(finishedMs - 60 * 60 * 1000).toISOString()
     }
 
-    const dayName = item.label?.trim() || item.plan?.trim() || 'Treino importado'
+    const dayName = (item.label?.trim() || item.plan?.trim() || 'Treino importado').slice(0, 200)
     const id = deterministicUuid(`claude-artifact:${ownerId}:${item.id || finishedAt}`)
 
     if (existingIds.has(id) || existingKeys.has(`${finishedAt}|${dayName}`)) {
@@ -230,7 +252,7 @@ async function importArtifactSessions(items: ArtifactSession[], ownerId: string)
         const kg = parseKg(st.kg)
         const reps = parseReps(st.reps)
         if (kg == null && reps == null) continue
-        converted.push({ kg, reps, ...(st.w ? { w: true } : {}), done: true })
+        converted.push({ id: uid(), kg, reps, ...(st.w ? { w: true } : {}), done: true })
       }
       if (!converted.length) continue
 
@@ -239,14 +261,14 @@ async function importArtifactSessions(items: ArtifactSession[], ownerId: string)
       if (mappedName) {
         exerciseId = gid(mappedName)
       } else {
-        exerciseId = `c-${deterministicUuid(`artifact-ex:${slug}`)}`
+        exerciseId = `c-${deterministicUuid(`artifact-ex:${ownerId}:${slug}`)}`
         if (!createdCustom.has(exerciseId) && !(await db.exercises.get(exerciseId))) {
           await save(
             'exercises',
             {
               id: exerciseId,
               owner_id: ownerId,
-              name: humanizeSlug(slug),
+              name: humanizeSlug(slug).slice(0, 200),
               muscle: 'Outros',
               updated_at: '',
               deleted: false,
@@ -309,69 +331,244 @@ async function importArtifactSessions(items: ArtifactSession[], ownerId: string)
   }
 }
 
-async function importAppBackup(
-  backup: { sessions?: Session[]; plans?: Plan[]; exercises?: Exercise[] },
-  ownerId: string,
-): Promise<ImportResult> {
+function sanitizeSlot(raw: unknown, mapExId: (id: string) => string): Slot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (!Array.isArray(r.options)) return null
+  const options = r.options.filter((o): o is string => typeof o === 'string' && o.length > 0).map(mapExId)
+  if (!options.length) return null
+  const heavy = Boolean(r.heavy)
+  const restNum = finiteOrNull(r.rest)
+  const setsNum = finiteOrNull(r.sets)
+  const slot: Slot = {
+    id: typeof r.id === 'string' && r.id ? r.id : uid(),
+    label: clip(r.label, 200),
+    options,
+    heavy,
+    rest: restNum != null ? Math.max(30, Math.min(300, Math.round(restNum))) : heavy ? REST_HEAVY : REST_NORMAL,
+    sets: setsNum != null ? Math.max(1, Math.min(10, Math.round(setsNum))) : 3,
+    reps: clip(r.reps, 40, '8-12') || '8-12',
+  }
+  if (typeof r.note === 'string' && r.note.trim()) slot.note = clip(r.note, 2000)
+  return slot
+}
+
+function sanitizeDay(raw: unknown, mapExId: (id: string) => string): Day | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (!Array.isArray(r.slots)) return null
+  const slots: Slot[] = []
+  for (const sl of r.slots) {
+    const clean = sanitizeSlot(sl, mapExId)
+    if (clean) slots.push(clean)
+  }
+  return {
+    id: typeof r.id === 'string' && r.id ? r.id : uid(),
+    name: clip(r.name, 100, 'Treino') || 'Treino',
+    rotation: Boolean(r.rotation),
+    slots,
+  }
+}
+
+function sanitizeSet(raw: unknown): SetRow | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  const row: SetRow = {
+    id: typeof r.id === 'string' && r.id ? r.id : uid(),
+    kg: finiteOrNull(r.kg),
+    reps: finiteOrNull(r.reps),
+  }
+  if (r.w === true) row.w = true
+  if (r.done === true) row.done = true
+  return row
+}
+
+function sanitizeEntry(raw: unknown, mapExId: (id: string) => string): Entry | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.exerciseId !== 'string' || !r.exerciseId) return null
+  if (!Array.isArray(r.sets)) return null
+  const sets: SetRow[] = []
+  for (const st of r.sets) {
+    const clean = sanitizeSet(st)
+    if (clean) sets.push(clean)
+  }
+  const heavy = Boolean(r.heavy)
+  const restTarget = finiteOrNull(r.restTarget)
+  const entry: Entry = {
+    id: typeof r.id === 'string' && r.id ? r.id : uid(),
+    slotId: typeof r.slotId === 'string' ? r.slotId : null,
+    exerciseId: mapExId(r.exerciseId),
+    heavy,
+    restTarget: restTarget != null ? Math.max(30, Math.min(300, Math.round(restTarget))) : heavy ? REST_HEAVY : REST_NORMAL,
+    rest: finiteOrNull(r.rest),
+    sets,
+  }
+  const targetSets = finiteOrNull(r.targetSets)
+  if (targetSets != null) entry.targetSets = targetSets
+  if (typeof r.targetReps === 'string') entry.targetReps = clip(r.targetReps, 40)
+  if (typeof r.note === 'string' && r.note.trim()) entry.note = clip(r.note, 2000)
+  return entry
+}
+
+function sanitizeCardio(raw: unknown): Cardio | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.kind !== 'string' || !r.kind.trim()) return null
+  const cardio: Cardio = {
+    kind: clip(r.kind, 100),
+    minutes: finiteOrNull(r.minutes),
+  }
+  if (typeof r.note === 'string' && r.note.trim()) cardio.note = clip(r.note, 1000)
+  return cardio
+}
+
+async function importAppBackup(backup: AppBackupPayload, ownerId: string): Promise<ImportResult> {
+  const sourceOwner = typeof backup.summary?.ownerId === 'string' ? backup.summary.ownerId : ''
+  const foreignOwner = sourceOwner !== '' && sourceOwner !== ownerId
+
   let importedExercises = 0
   let importedPlans = 0
   let importedSessions = 0
   let skippedSessions = 0
 
-  for (const e of backup.exercises ?? []) {
-    if (!e || typeof e !== 'object' || !e.id || !e.name || e.deleted) continue
-    const cur = await db.exercises.get(e.id)
-    if (cur && cur.updated_at >= (e.updated_at || '')) continue
-    await save('exercises', { ...e, owner_id: ownerId, deleted: false, updated_at: '' }, 3000)
+  const exIdMap = new Map<string, string>()
+  const mapExId = (id: string) => {
+    if (exIdMap.has(id)) return exIdMap.get(id)!
+    if (id.startsWith('c-')) {
+      const remapped = foreignOwner ? `c-${deterministicUuid(`backup-ex:${ownerId}:${sourceOwner}:${id}`)}` : id
+      exIdMap.set(id, remapped)
+      return remapped
+    }
+    return id
+  }
+
+  for (const raw of backup.exercises ?? []) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const e = raw as Record<string, unknown>
+    if (typeof e.id !== 'string' || !e.id || typeof e.name !== 'string' || !e.name.trim() || e.deleted === true) continue
+    const id = foreignOwner && e.id.startsWith('c-')
+      ? mapExId(e.id)
+      : e.id.startsWith('c-')
+        ? e.id
+        : `c-${deterministicUuid(`backup-ex:${ownerId}:${e.id}`)}`
+    exIdMap.set(e.id, id)
+
+    const cur = await db.exercises.get(id)
+    if (cur && cur.owner_id === ownerId && toMs(cur.updated_at) >= toMs(typeof e.updated_at === 'string' ? e.updated_at : '')) {
+      continue
+    }
+    const clean: Exercise = {
+      id,
+      owner_id: ownerId,
+      name: clip(e.name.trim(), 200),
+      muscle: clip(typeof e.muscle === 'string' && e.muscle.trim() ? e.muscle.trim() : 'Outros', 100),
+      updated_at: '',
+      deleted: false,
+    }
+    await save('exercises', clean, 3000)
     importedExercises++
   }
 
   const planIdMap = new Map<string, string>()
-  for (const p of backup.plans ?? []) {
-    if (!p || typeof p !== 'object' || !p.days || p.deleted) continue
-    const id = p.id && UUID_RE.test(p.id) ? p.id : uid()
-    if (p.id) planIdMap.set(p.id, id)
+  for (const raw of backup.plans ?? []) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const p = raw as Record<string, unknown>
+    if (!Array.isArray(p.days) || p.deleted === true) continue
+
+    const rawId = typeof p.id === 'string' ? p.id : ''
+    const id = foreignOwner
+      ? deterministicUuid(`backup-plan:${ownerId}:${sourceOwner}:${rawId || clip(p.name, 100)}`)
+      : rawId && UUID_RE.test(rawId)
+        ? rawId
+        : uid()
+    if (rawId) planIdMap.set(rawId, id)
+
     const cur = await db.plans.get(id)
-    if (cur && cur.updated_at >= (p.updated_at || '')) continue
-    await save(
-      'plans',
-      {
-        ...p,
-        id,
-        owner_id: ownerId,
-        updated_by: ownerId,
-        deleted: false,
-        updated_at: '',
-      },
-      3000,
-    )
+    if (cur && !cur.deleted && toMs(cur.updated_at) >= toMs(typeof p.updated_at === 'string' ? p.updated_at : '')) {
+      continue
+    }
+
+    const days: Day[] = []
+    for (const d of p.days) {
+      const cleanDay = sanitizeDay(d, mapExId)
+      if (cleanDay) days.push(cleanDay)
+    }
+
+    const clean: Plan = {
+      id,
+      owner_id: ownerId,
+      name: clip(typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'Minha ficha', 200),
+      active: Boolean(p.active),
+      days,
+      updated_by: ownerId,
+      updated_at: '',
+      deleted: false,
+    }
+    await save('plans', clean, 3000)
     importedPlans++
   }
 
-  for (const s of backup.sessions ?? []) {
-    if (!s || typeof s !== 'object' || !Array.isArray(s.entries) || s.deleted) {
+  for (const raw of backup.sessions ?? []) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       skippedSessions++
       continue
     }
-    const id = s.id && UUID_RE.test(s.id) ? s.id : deterministicUuid(`backup:${ownerId}:${s.id || s.started_at || uid()}`)
+    const s = raw as Record<string, unknown>
+    if (!Array.isArray(s.entries) || s.deleted === true) {
+      skippedSessions++
+      continue
+    }
+    if (!isValidIso(s.started_at)) {
+      skippedSessions++
+      continue
+    }
+    const status = s.status === 'active' || s.status === 'done' ? s.status : null
+    if (!status) {
+      skippedSessions++
+      continue
+    }
+
+    const rawId = typeof s.id === 'string' ? s.id : ''
+    const id = foreignOwner
+      ? deterministicUuid(`backup-session:${ownerId}:${sourceOwner}:${rawId || s.started_at}`)
+      : rawId && UUID_RE.test(rawId)
+        ? rawId
+        : deterministicUuid(`backup:${ownerId}:${rawId || s.started_at}`)
+
     const cur = await db.sessions.get(id)
-    if (cur && !cur.deleted && cur.updated_at >= (s.updated_at || '')) {
+    if (cur && !cur.deleted && toMs(cur.updated_at) >= toMs(typeof s.updated_at === 'string' ? s.updated_at : '')) {
       skippedSessions++
       continue
     }
-    const mappedPlanId = s.plan_id ? planIdMap.get(s.plan_id) ?? (UUID_RE.test(s.plan_id) ? s.plan_id : null) : null
-    await save(
-      'sessions',
-      {
-        ...s,
-        id,
-        owner_id: ownerId,
-        plan_id: mappedPlanId,
-        deleted: false,
-        updated_at: '',
-      },
-      3000,
-    )
+
+    const entries: Entry[] = []
+    for (const e of s.entries) {
+      const cleanEntry = sanitizeEntry(e, mapExId)
+      if (cleanEntry) entries.push(cleanEntry)
+    }
+
+    const rawPlanId = typeof s.plan_id === 'string' ? s.plan_id : ''
+    const mappedPlanId = rawPlanId
+      ? planIdMap.get(rawPlanId) ?? (!foreignOwner && UUID_RE.test(rawPlanId) ? rawPlanId : null)
+      : null
+
+    const clean: Session = {
+      id,
+      owner_id: ownerId,
+      plan_id: mappedPlanId,
+      day_id: typeof s.day_id === 'string' ? s.day_id : null,
+      day_name: clip(typeof s.day_name === 'string' && s.day_name.trim() ? s.day_name.trim() : 'Treino', 200),
+      status,
+      started_at: new Date(s.started_at).toISOString(),
+      finished_at: isValidIso(s.finished_at) ? new Date(s.finished_at).toISOString() : null,
+      entries,
+      cardio: sanitizeCardio(s.cardio),
+      notes: clip(s.notes, 5000),
+      updated_at: '',
+      deleted: false,
+    }
+    await save('sessions', clean, 3000)
     importedSessions++
   }
 

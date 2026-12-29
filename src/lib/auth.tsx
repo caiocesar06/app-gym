@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { clearLocalData, db, getMeta, setMeta } from './db'
 import { LOCAL_USER, supabase } from './supabase'
-import { startAutoSync, syncNow } from './sync'
+import { resetSync, startAutoSync, syncNow, type PendingLocalProfile } from './sync'
 
 type AuthValue = {
   status: 'loading' | 'out' | 'in'
@@ -29,6 +29,8 @@ type AuthValue = {
 const Ctx = createContext<AuthValue>(null!)
 const LAST_USER = 'ficha:lastUser'
 const VIEWING = 'ficha:viewing'
+const PW_RECOVERY = 'ficha:pwRecovery'
+const TIMER_KEY = 'ficha:timer'
 
 function readLastUser(): { id: string; email: string } | null {
   try {
@@ -86,11 +88,17 @@ async function claimLocalDb(newId: string) {
       const localProfile = await db.profiles.get(LOCAL_USER)
       await db.profiles.delete(LOCAL_USER)
       if (localProfile) {
-        const hasContent = Boolean(localProfile.name || localProfile.notes || Object.keys(localProfile.settings || {}).length)
-        const existing = await db.profiles.get(newId)
-        if (hasContent && !existing) {
-          await db.profiles.put({ ...localProfile, id: newId, updated_at: now })
-          await db.outbox.put({ key: `profiles:${newId}`, table: 'profiles', id: newId })
+        const hasContent = Boolean(
+          localProfile.name || localProfile.notes || Object.keys(localProfile.settings || {}).length,
+        )
+        if (hasContent) {
+          // Guarda em meta para mesclar somente campos vazios após o primeiro pull (sem apagar email/dados da nuvem).
+          const pending: PendingLocalProfile = {
+            name: localProfile.name || undefined,
+            notes: localProfile.notes || undefined,
+            settings: Object.keys(localProfile.settings || {}).length ? localProfile.settings : undefined,
+          }
+          await db.meta.put({ key: 'pendingLocalProfile', value: pending })
         }
       }
       for (const k of ['cursor:profiles', 'cursor:exercises', 'cursor:plans', 'cursor:sessions']) {
@@ -110,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [viewing, setViewingState] = useState('')
   const [offlineSession, setOfflineSession] = useState(false)
   const [canCancelLogin, setCanCancelLogin] = useState(false)
-  const [passwordRecovery, setPasswordRecovery] = useState(false)
+  const [passwordRecovery, setPasswordRecovery] = useState(() => sessionStorage.getItem(PW_RECOVERY) === '1')
   const meRef = useRef('')
   meRef.current = me
 
@@ -148,6 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY' && session?.user) {
+        sessionStorage.setItem(PW_RECOVERY, '1')
         setPasswordRecovery(true)
         void enter(session.user.id, session.user.email ?? '', false)
         return
@@ -156,6 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void enter(session.user.id, session.user.email ?? '', false).then(() => syncNow())
       }
       if (event === 'SIGNED_OUT' && meRef.current !== LOCAL_USER) {
+        sessionStorage.removeItem(PW_RECOVERY)
         setPasswordRecovery(false)
         setStatus('out')
       }
@@ -194,12 +204,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [enter])
 
   const clearPasswordRecovery = useCallback(() => {
+    sessionStorage.removeItem(PW_RECOVERY)
     setPasswordRecovery(false)
   }, [])
 
   const signOut = useCallback(async () => {
+    resetSync()
     localStorage.removeItem(LAST_USER)
     localStorage.removeItem(VIEWING)
+    sessionStorage.removeItem(TIMER_KEY)
+    sessionStorage.removeItem(PW_RECOVERY)
     await clearLocalData()
     await supabase?.auth.signOut().catch(() => {})
     setMe('')

@@ -121,9 +121,9 @@ export function LazyInput({ value, onCommit, multiline, ...p }: Omit<InputHTMLAt
   )
 }
 
-export function Select({ value, onChange, options, className }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; className?: string }) {
+export function Select({ value, onChange, options, className, disabled }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; className?: string; disabled?: boolean }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className={cx(field, className)}>
+    <select disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} className={cx(field, 'disabled:opacity-50', className)}>
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}

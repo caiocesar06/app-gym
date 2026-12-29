@@ -2,10 +2,18 @@ import { describe, expect, it } from 'vitest'
 import type { Entry, Exercise, Plan, Session } from '../lib/db'
 import {
   cleanEntries,
+  defaultRest,
+  durationMin,
   e1rm,
   entryStats,
+  fmtKg,
+  fmtSec,
+  fmtSet,
+  lastEntryFor,
   newSession,
   nextDay,
+  parseRepRange,
+  shiftSessionDate,
   shouldIncrease,
   weeklyMuscleSets,
   workingSets,
@@ -20,7 +28,7 @@ function makeSession(overrides: Partial<Session>): Session {
     day_name: overrides.day_name ?? 'Dia A',
     status: overrides.status ?? 'done',
     started_at: overrides.started_at ?? '2026-12-28T12:00:00Z',
-    finished_at: overrides.finished_at ?? '2026-12-28T13:00:00Z',
+    finished_at: 'finished_at' in overrides ? (overrides.finished_at ?? null) : '2026-12-28T13:00:00Z',
     entries: overrides.entries ?? [],
     cardio: overrides.cardio ?? null,
     notes: overrides.notes ?? '',
@@ -211,7 +219,90 @@ describe('lógica de treino', () => {
     expect(session.entries[0].restTarget).toBe(120)
     expect(session.entries[0].note).toBe('Banco ajustado')
     expect(session.entries[0].sets).toHaveLength(3)
+    expect(session.entries[0].sets.every((s) => typeof s.id === 'string' && s.id.length > 0)).toBe(true)
     expect(session.entries[1].exerciseId).toBe('g-triceps-na-polia-corda')
+  })
+
+  it('shiftSessionDate preserva segundos/ms e ignora datas inválidas', () => {
+    const base = makeSession({
+      started_at: '2026-12-20T14:30:45.123Z',
+      finished_at: '2026-12-20T15:30:45.123Z',
+    })
+    const moved = shiftSessionDate(base, '2026-12-25')
+    expect(new Date(moved.started_at).getSeconds()).toBe(45)
+    expect(new Date(moved.started_at).getMilliseconds()).toBe(123)
+    expect(new Date(moved.finished_at!).getTime() - new Date(moved.started_at).getTime()).toBe(3600_000)
+
+    expect(shiftSessionDate(base, 'invalid')).toEqual(base)
+    expect(shiftSessionDate(base, '2026-02-31')).toEqual(base)
+  })
+
+  it('lastEntryFor compara timestamps Z vs +00:00 corretamente no filtro before', () => {
+    const done: Session[] = [
+      makeSession({
+        id: 's-exact',
+        started_at: '2026-12-29T17:00:00.5+00:00',
+        entries: [
+          {
+            id: 'e-1',
+            slotId: null,
+            exerciseId: 'g-supino-maquina',
+            heavy: true,
+            restTarget: 120,
+            rest: 120,
+            sets: [{ kg: 70, reps: 10 }],
+          },
+        ],
+      }),
+      makeSession({
+        id: 's-older',
+        started_at: '2026-12-28T17:00:00+00:00',
+        entries: [
+          {
+            id: 'e-2',
+            slotId: null,
+            exerciseId: 'g-supino-maquina',
+            heavy: true,
+            restTarget: 120,
+            rest: 120,
+            sets: [{ kg: 60, reps: 10 }],
+          },
+        ],
+      }),
+    ]
+
+    // Mesmo instante em formato Z não pode incluir s-exact.
+    expect(lastEntryFor(done, 'g-supino-maquina', undefined, '2026-12-29T17:00:00.500Z')?.session.id).toBe('s-older')
+    // Instante anterior exclui ambos.
+    expect(lastEntryFor(done, 'g-supino-maquina', undefined, '2026-12-28T16:59:59Z')).toBeNull()
+  })
+
+  it('parseRepRange, formatadores, durationMin, defaultRest e treino livre funcionam', () => {
+    expect(parseRepRange('8-12')).toEqual({ min: 8, max: 12 })
+    expect(parseRepRange('8–12')).toEqual({ min: 8, max: 12 })
+    expect(parseRepRange('8 a 12')).toEqual({ min: 8, max: 12 })
+    expect(parseRepRange('1')).toEqual({ min: 1, max: 1 })
+    expect(parseRepRange(undefined)).toBeNull()
+
+    expect(fmtSec(90)).toBe('1:30')
+    expect(fmtSec(null)).toBe('—')
+    expect(fmtKg(60)).toBe('60')
+    expect(fmtKg(62.5)).toBe('62,5')
+    expect(fmtSet({ kg: 62.5, reps: 10 })).toBe('62,5×10')
+    expect(fmtSet({ kg: null, reps: null })).toBe('–×–')
+
+    expect(durationMin(makeSession({ started_at: '2026-12-29T10:00:00Z', finished_at: '2026-12-29T10:55:00Z' }))).toBe(55)
+    expect(durationMin(makeSession({ finished_at: null }))).toBeNull()
+
+    expect(defaultRest(true, { restHeavy: 150 })).toBe(150)
+    expect(defaultRest(false, { restNormal: 75 })).toBe(75)
+
+    const free = newSession('u-1', null, null, [])
+    expect(free.day_name).toBe('Treino livre')
+    expect(free.plan_id).toBeNull()
+    expect(free.day_id).toBeNull()
+    expect(free.status).toBe('active')
+    expect(free.entries).toEqual([])
   })
 
   it('cleanEntries remove séries vazias e weeklyMuscleSets agrega desde a data', () => {

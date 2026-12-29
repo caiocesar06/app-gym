@@ -69,10 +69,11 @@ export default function Login() {
   }
 
   const mismatch = mode === 'up' && confirmPassword.length > 0 && password !== confirmPassword
+  const minPwLen = mode === 'up' ? 8 : 6
   const submitDisabled =
     busy ||
     !email.trim() ||
-    (mode !== 'reset' && password.length < 6) ||
+    (mode !== 'reset' && password.length < minPwLen) ||
     (mode === 'up' && password !== confirmPassword)
 
   return (
@@ -104,10 +105,10 @@ export default function Login() {
               type="password"
               autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
               required
-              minLength={6}
+              minLength={minPwLen}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Mínimo de 6 caracteres"
+              placeholder={mode === 'up' ? 'Mínimo de 8 caracteres' : 'Sua senha'}
             />
           </label>
         )}
@@ -118,7 +119,7 @@ export default function Login() {
               type="password"
               autoComplete="new-password"
               required
-              minLength={6}
+              minLength={8}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Repita a senha"

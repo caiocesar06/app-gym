@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { GLOBAL_EXERCISES } from '../data/exercises'
 import { db, type Exercise, type Session } from './db'
 import { useAuth } from './auth'
+import { toMs } from './time'
 
 export function useProfile(id: string | undefined) {
   return useLiveQuery(() => (id ? db.profiles.get(id) : undefined), [id])
@@ -51,7 +52,7 @@ export function useSessions(owner: string, status?: Session['status']) {
           .equals(owner)
           .filter((s) => !s.deleted && (!status || s.status === status))
           .toArray()
-      ).sort((a, b) => b.started_at.localeCompare(a.started_at)),
+      ).sort((a, b) => toMs(b.started_at) - toMs(a.started_at)),
     [owner, status],
   )
 }

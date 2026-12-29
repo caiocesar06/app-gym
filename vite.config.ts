@@ -1,16 +1,35 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// VITE_BASE é definido no deploy do GitHub Pages (ex.: "/ficha-treino/").
+// VITE_BASE é definido no deploy do GitHub Pages (ex.: "/app-gym/").
 const base = process.env.VITE_BASE || '/'
+
+const cspPlugin: Plugin = {
+  name: 'csp-meta',
+  apply: 'build',
+  transformIndexHtml() {
+    return [
+      {
+        tag: 'meta',
+        attrs: {
+          'http-equiv': 'Content-Security-Policy',
+          content:
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';",
+        },
+        injectTo: 'head-prepend',
+      },
+    ]
+  },
+}
 
 export default defineConfig({
   base,
   plugins: [
     react(),
     tailwindcss(),
+    cspPlugin,
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png', 'icon.svg'],

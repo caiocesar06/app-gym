@@ -4,7 +4,7 @@ import { useProfile } from '../lib/hooks'
 import { fmtSec } from '../lib/workout'
 import { Button, cx } from './ui'
 
-type Timer = { startedAt: number; target: number; entryId: string; label: string }
+type Timer = { startedAt: number; target: number; entryId: string; sessionId: string; label: string }
 type Ctx = { timer: Timer | null; start: (t: Omit<Timer, 'startedAt'>) => void; adjust: (deltaSec: number) => void; stop: () => void }
 
 const TimerCtx = createContext<Ctx>(null!)
@@ -32,13 +32,18 @@ function beep() {
 }
 
 export function RestTimerProvider({ children }: { children: ReactNode }) {
+  const { me } = useAuth()
+  const settings = useProfile(me)?.settings
   const [timer, setTimer] = useState<Timer | null>(() => {
     try {
-      return JSON.parse(sessionStorage.getItem(KEY) || 'null')
+      const parsed = JSON.parse(sessionStorage.getItem(KEY) || 'null') as Timer | null
+      return parsed && typeof parsed.sessionId === 'string' ? parsed : null
     } catch {
       return null
     }
   })
+  const alerted = useRef<number | null>(null)
+
   const start = useCallback((t: Omit<Timer, 'startedAt'>) => {
     // Cria o áudio dentro do toque do usuário (exigência dos navegadores).
     try {
@@ -47,7 +52,7 @@ export function RestTimerProvider({ children }: { children: ReactNode }) {
     } catch {
       /* ignore */
     }
-    const next = { ...t, startedAt: Date.now() }
+    const next: Timer = { ...t, startedAt: Date.now() }
     sessionStorage.setItem(KEY, JSON.stringify(next))
     setTimer(next)
   }, [])
@@ -63,36 +68,43 @@ export function RestTimerProvider({ children }: { children: ReactNode }) {
     sessionStorage.removeItem(KEY)
     setTimer(null)
   }, [])
+
+  // Mantém o alerta sonoro/vibração ativo no Provider mesmo se o usuário navegar para outra aba do app.
+  useEffect(() => {
+    if (!timer) return
+    const check = () => {
+      const elapsed = (Date.now() - timer.startedAt) / 1000
+      if (elapsed >= timer.target && alerted.current !== timer.startedAt) {
+        alerted.current = timer.startedAt
+        if (settings?.vibrate !== false) navigator.vibrate?.([250, 120, 250])
+        if (settings?.sound !== false) beep()
+      }
+    }
+    check()
+    const i = setInterval(check, 500)
+    return () => clearInterval(i)
+  }, [timer, settings])
+
   return <TimerCtx.Provider value={{ timer, start, adjust, stop }}>{children}</TimerCtx.Provider>
 }
 
 export const useRestTimer = () => useContext(TimerCtx)
 
 /** Barra flutuante do cronômetro. "Usar" grava o tempo decorrido no descanso do exercício. */
-export function RestTimerBar({ onUse }: { onUse: (entryId: string, seconds: number) => void }) {
+export function RestTimerBar({ sessionId, onUse }: { sessionId: string; onUse: (entryId: string, seconds: number) => void }) {
   const { timer, adjust, stop } = useRestTimer()
-  const { me } = useAuth()
-  const settings = useProfile(me)?.settings
   const [now, setNow] = useState(Date.now())
-  const alerted = useRef<number | null>(null)
 
   useEffect(() => {
     if (!timer) return
+    setNow(Date.now())
     const i = setInterval(() => setNow(Date.now()), 250)
     return () => clearInterval(i)
   }, [timer])
 
-  const elapsed = timer ? (now - timer.startedAt) / 1000 : 0
-  const reached = !!timer && elapsed >= timer.target
-
-  useEffect(() => {
-    if (!timer || !reached || alerted.current === timer.startedAt) return
-    alerted.current = timer.startedAt
-    if (settings?.vibrate !== false) navigator.vibrate?.([250, 120, 250])
-    if (settings?.sound !== false) beep()
-  }, [reached, timer, settings])
-
-  if (!timer) return null
+  if (!timer || timer.sessionId !== sessionId) return null
+  const elapsed = Math.max(0, (now - timer.startedAt) / 1000)
+  const reached = elapsed >= timer.target
   const roundedUse = Math.min(300, Math.max(30, Math.round(elapsed / 15) * 15))
   const pct = Math.min(100, (elapsed / timer.target) * 100)
   return (

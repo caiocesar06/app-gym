@@ -2,6 +2,7 @@ import { isAssistedExercise } from '../data/exercises'
 import { REST_HEAVY, REST_NORMAL } from '../data/templates'
 import type { Day, Entry, Exercise, Plan, Session, SetRow, Settings } from './db'
 import { uid } from './repo'
+import { toMs } from './time'
 
 // ---------- Séries ----------
 
@@ -37,9 +38,10 @@ export function parseRepRange(reps: string | undefined): { min: number; max: num
 
 /** Último treino finalizado (antes de "before") em que o exercício apareceu com séries válidas. */
 export function lastEntryFor(done: Session[], exerciseId: string, excludeSessionId?: string, before?: string) {
+  const beforeMs = before ? toMs(before) : null
   for (const s of done) {
     if (s.id === excludeSessionId || s.status !== 'done') continue
-    if (before && s.started_at >= before) continue
+    if (beforeMs != null && toMs(s.started_at) >= beforeMs) continue
     const e = s.entries.find((x) => x.exerciseId === exerciseId && workingSets(x).length)
     if (e) return { session: s, entry: e }
   }
@@ -113,7 +115,7 @@ export function newSession(owner: string, plan: Plan | null, day: Day | null, do
         targetSets: sl.sets,
         targetReps: sl.reps,
         note: sl.note,
-        sets: Array.from({ length: Math.max(1, sl.sets) }, (): SetRow => ({ kg: null, reps: null })),
+        sets: Array.from({ length: Math.max(1, sl.sets) }, (): SetRow => ({ id: uid(), kg: null, reps: null })),
       }
     })
   return {
@@ -179,4 +181,22 @@ export function weekStart(d = new Date()) {
   x.setHours(0, 0, 0, 0)
   x.setDate(x.getDate() - ((x.getDay() + 6) % 7))
   return x
+}
+
+/** Muda a data mantendo horário (incluindo segundos/ms) e duração. */
+export function shiftSessionDate(s: Session, ymd: string): Session {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return s
+  const [y, m, d] = ymd.split('-').map(Number)
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return s
+  const start = new Date(s.started_at)
+  if (!Number.isFinite(start.getTime())) return s
+  const nextStart = new Date(y, m - 1, d, start.getHours(), start.getMinutes(), start.getSeconds(), start.getMilliseconds())
+  if (nextStart.getFullYear() !== y || nextStart.getMonth() !== m - 1 || nextStart.getDate() !== d) return s
+  const delta = nextStart.getTime() - start.getTime()
+  const move = (iso: string | null) => {
+    if (!iso) return iso
+    const ms = new Date(iso).getTime()
+    return Number.isFinite(ms) ? new Date(ms + delta).toISOString() : iso
+  }
+  return { ...s, started_at: move(s.started_at)!, finished_at: move(s.finished_at) }
 }

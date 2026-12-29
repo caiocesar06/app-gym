@@ -6,36 +6,63 @@ const schema = readFileSync(resolve(process.cwd(), 'supabase/schema.sql'), 'utf8
 
 describe('segurança e RLS do supabase/schema.sql', () => {
   it('habilita RLS em todas as tabelas e revoga acesso direto de anon', () => {
-    for (const table of ['profiles', 'coach_links', 'exercises', 'plans', 'sessions']) {
+    for (const table of ['profiles', 'coach_links', 'coach_invites', 'exercises', 'plans', 'sessions']) {
       expect(schema).toMatch(new RegExp(`alter table public\\.${table}\\s+enable row level security;`, 'i'))
     }
     expect(schema).toMatch(/revoke all on public\.profiles, public\.coach_links, public\.exercises, public\.plans, public\.sessions from anon;/i)
+    expect(schema).toMatch(/revoke all on public\.coach_invites from public, anon, authenticated;/i)
   })
 
-  it('mantém helpers SECURITY DEFINER no schema private e revoga execução de anon/public', () => {
+  it('garante unicidade e imutabilidade de profiles.email e sync com auth.users', () => {
+    expect(schema).toMatch(/create unique index if not exists profiles_email_lower_uidx/i)
+    expect(schema).toMatch(/create or replace function public\.handle_user_email_updated\(\)/i)
+    expect(schema).toMatch(/create trigger on_auth_user_email_updated after update of email on auth\.users/i)
+    expect(schema).toMatch(/new\.email := old\.email;/i)
+    expect(schema).toMatch(/new\.deleted := old\.deleted;/i)
+  })
+
+  it('usa convite de uso único (coach_invites) e remove link_coach inseguro', () => {
+    expect(schema).toMatch(/create table if not exists public\.coach_invites/i)
+    expect(schema).toMatch(/create or replace function public\.create_coach_invite\(\)/i)
+    expect(schema).toMatch(/create or replace function public\.accept_coach_invite\(invite_code text\)/i)
+    expect(schema).toMatch(/create or replace function public\.get_my_coaches\(\)/i)
+    expect(schema).toMatch(/drop function if exists public\.link_coach\(text\);/i)
+    expect(schema).not.toMatch(/create or replace function public\.link_coach\(/i)
+  })
+
+  it('mantém helpers SECURITY DEFINER no schema private e restringe profiles_select', () => {
     expect(schema).toMatch(/create schema if not exists private;/i)
     expect(schema).toMatch(/private\.is_coach_of\(owner uuid\)/i)
     expect(schema).toMatch(/private\.can_manage\(owner uuid\)/i)
     expect(schema).toMatch(/private\.is_linked\(owner uuid\)/i)
     expect(schema).toMatch(/revoke all on function private\.is_coach_of\(uuid\), private\.can_manage\(uuid\), private\.is_linked\(uuid\) from public, anon;/i)
-    expect(schema).toMatch(/drop function if exists public\.is_coach_of\(uuid\);/i)
-    expect(schema).toMatch(/drop function if exists public\.can_manage\(uuid\);/i)
-    expect(schema).toMatch(/drop function if exists public\.is_linked\(uuid\);/i)
+    expect(schema).toMatch(/create policy profiles_select on public\.profiles for select using \(private\.can_manage\(id\)\);/i)
   })
 
-  it('permite treinador gerenciar notas do perfil e exercícios do aluno com proteção de identidade', () => {
-    expect(schema).toMatch(/create policy profiles_update on public\.profiles for update using \(private\.can_manage\(id\)\) with check \(private\.can_manage\(id\)\);/i)
-    expect(schema).toMatch(/create or replace function public\.guard_profile_coach_update\(\)/i)
-    expect(schema).toMatch(/create trigger guard_profile_coach_update before update on public\.profiles/i)
-    expect(schema).toMatch(/create policy exercises_insert on public\.exercises for insert with check \(private\.can_manage\(owner_id\)\);/i)
-    expect(schema).toMatch(/create policy exercises_update on public\.exercises for update using \(private\.can_manage\(owner_id\)\) with check \(private\.can_manage\(owner_id\)\);/i)
+  it('protege owner_id, restringe settings do treinador e limita updated_at no futuro', () => {
+    expect(schema).toMatch(/create or replace function public\.guard_owner_immutable\(\)/i)
+    expect(schema).toMatch(/if new\.owner_id is distinct from old\.owner_id then/i)
+    expect(schema).toMatch(/'coachNote'/i)
+    expect(schema).toMatch(/'exerciseNotes'/i)
+    expect(schema).toMatch(/interval '5 minutes'/i)
   })
 
-  it('mantém treinos (sessions) somente-leitura para treinadores e cria índices de FK', () => {
-    expect(schema).toMatch(/create policy sessions_insert on public\.sessions for insert with check \(owner_id = \(select auth\.uid\(\)\)\);/i)
-    expect(schema).toMatch(/create policy sessions_update on public\.sessions for update using \(owner_id = \(select auth\.uid\(\)\)\) with check \(owner_id = \(select auth\.uid\(\)\)\);/i)
-    expect(schema).toMatch(/create index if not exists coach_links_trainee_idx on public\.coach_links \(trainee_id\);/i)
-    expect(schema).toMatch(/create index if not exists exercises_owner_idx\s+on public\.exercises \(owner_id\);/i)
+  it('aplica CHECK constraints de tamanho em todas as colunas text/jsonb críticas', () => {
+    for (const name of [
+      'profiles_name_len',
+      'profiles_notes_len',
+      'profiles_settings_size',
+      'exercises_name_len',
+      'exercises_muscle_len',
+      'plans_name_len',
+      'plans_days_size',
+      'sessions_day_name_len',
+      'sessions_notes_len',
+      'sessions_entries_size',
+      'sessions_cardio_size',
+    ]) {
+      expect(schema, `Constraint ausente: ${name}`).toMatch(new RegExp(`add constraint ${name}\\s+check`, 'i'))
+    }
   })
 
   it('não usa auth.uid() nu em políticas RLS (exige select auth.uid())', () => {

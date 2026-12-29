@@ -3,7 +3,7 @@ import Dexie, { type EntityTable } from 'dexie'
 // ---------- Tipos do domínio ----------
 
 /** Série. kg/reps nulos = ainda não preenchida. w = aquecimento (fica fora de médias e progressão). */
-export type SetRow = { kg: number | null; reps: number | null; w?: boolean; done?: boolean }
+export type SetRow = { id?: string; kg: number | null; reps: number | null; w?: boolean; done?: boolean }
 
 /** Um exercício dentro de um treino. */
 export type Entry = {
@@ -62,7 +62,7 @@ export type Session = Base & {
   cardio: Cardio | null
   notes: string
 }
-export type Link = { id: string; coach_id: string; trainee_id: string }
+export type Link = { id: string; coach_id: string; trainee_id: string; coach_name?: string }
 
 export type SyncTable = 'profiles' | 'exercises' | 'plans' | 'sessions'
 export type RowOf<T extends SyncTable> = {

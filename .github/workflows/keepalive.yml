@@ -1,5 +1,7 @@
 name: Keep Supabase Alive
 
+permissions: {}
+
 on:
   schedule:
     - cron: '0 12 */3 * *'

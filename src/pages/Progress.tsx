@@ -181,7 +181,7 @@ export default function Progress() {
               </button>
             ))}
           </div>
-          {points.length >= 1 ? <LineChart points={points} unit="kg" /> : null}
+          {points.length >= 1 ? <LineChart key={current} points={points} unit="kg" /> : null}
           {points.length === 1 && <p className="text-center text-xs text-zinc-500">Faça mais treinos com este exercício para ver a curva.</p>}
           <div className="grid grid-cols-2 gap-2 text-sm">
             {best1 && (

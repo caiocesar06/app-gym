@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 export type Point = { x: string; y: number; label: string }
 
 /** Gráfico de linha simples em SVG (sem dependências). */
 export function LineChart({ points, unit }: { points: Point[]; unit: string }) {
   const [hover, setHover] = useState<number | null>(null)
+  useEffect(() => {
+    setHover(null)
+  }, [points.length])
   if (points.length === 0) return null
   const W = 400
   const H = 200
@@ -23,7 +26,7 @@ export function LineChart({ points, unit }: { points: Point[]; unit: string }) {
   const y = (v: number) => P.t + (1 - (v - min) / (max - min)) * (H - P.t - P.b)
   const ticks = [0, 0.5, 1].map((t) => min + t * (max - min))
   const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.y).toFixed(1)}`).join(' ')
-  const h = hover ?? points.length - 1
+  const h = hover != null && hover >= 0 && hover < points.length ? hover : points.length - 1
   const step = Math.max(1, Math.ceil(points.length / 6))
 
   return (

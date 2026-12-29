@@ -10,7 +10,7 @@ import type { Entry, Session, SetRow, Slot } from '../lib/db'
 import { exName, useExercises, usePlan, useProfile, useSession, useSessions } from '../lib/hooks'
 import { mutate, remove, uid } from '../lib/repo'
 import { syncNow } from '../lib/sync'
-import { cleanEntries, defaultRest, fmtDate, fmtKg, fmtSet, fmtShortDate, lastEntryFor, shouldIncrease, workingSets } from '../lib/workout'
+import { cleanEntries, defaultRest, fmtDate, fmtKg, fmtSet, fmtShortDate, lastEntryFor, shiftSessionDate, shouldIncrease, workingSets } from '../lib/workout'
 
 export default function Workout() {
   const { id } = useParams()
@@ -34,7 +34,10 @@ export default function Workout() {
   if (!s || s.deleted) return <Page title="Treino" back="/"><Empty>Treino não encontrado.</Empty></Page>
   const session: Session = s
 
-  const upd = (fn: (x: Session) => Session) => mutate('sessions', session.id, fn, active ? 4000 : 1500)
+  const upd = (fn: (x: Session) => Session) => {
+    if (readOnly) return Promise.resolve()
+    return mutate('sessions', session.id, fn, active ? 4000 : 1500)
+  }
   const setEntry = (eid: string, fn: (e: Entry) => Entry) =>
     upd((x) => ({ ...x, entries: x.entries.map((e) => (e.id === eid ? fn(e) : e)) }))
   const slotOf = (e: Entry): Slot | undefined => plan?.days.find((d) => d.id === session.day_id)?.slots.find((sl) => sl.id === e.slotId)
@@ -103,7 +106,7 @@ export default function Workout() {
               value={toDateInput(session.started_at)}
               onChange={(e) => {
                 if (!e.target.value) return
-                upd((x) => shiftDate(x, e.target.value))
+                upd((x) => shiftSessionDate(x, e.target.value))
               }}
             />
           </label>
@@ -135,7 +138,7 @@ export default function Workout() {
             })
           }
           onRemove={() => confirm(`Remover ${exName(ex, e.exerciseId)} deste treino?`) && upd((x) => ({ ...x, entries: x.entries.filter((y) => y.id !== e.id) }))}
-          onRest={(setIdx) => timer.start({ entryId: e.id, label: exName(ex, e.exerciseId), target: e.sets[setIdx]?.w ? 60 : e.restTarget })}
+          onRest={(setIdx) => timer.start({ sessionId: session.id, entryId: e.id, label: exName(ex, e.exerciseId), target: e.sets[setIdx]?.w ? 60 : e.restTarget })}
         />
       ))}
 
@@ -168,8 +171,8 @@ export default function Workout() {
         </div>
       )}
 
-      {timer.timer && <div className="h-28 sm:h-20" />}
-      <RestTimerBar onUse={(eid, sec) => setEntry(eid, (e) => ({ ...e, rest: sec }))} />
+      {timer.timer?.sessionId === session.id && <div className="h-28 sm:h-20" />}
+      <RestTimerBar sessionId={session.id} onUse={(eid, sec) => setEntry(eid, (e) => ({ ...e, rest: sec }))} />
 
       <ExercisePicker
         open={adding}
@@ -179,7 +182,11 @@ export default function Workout() {
           const e: Entry = {
             id: uid(), slotId: null, exerciseId: exId, heavy: false,
             restTarget: defaultRest(false, settings), rest: null,
-            sets: [{ kg: null, reps: null }, { kg: null, reps: null }, { kg: null, reps: null }],
+            sets: [
+              { id: uid(), kg: null, reps: null },
+              { id: uid(), kg: null, reps: null },
+              { id: uid(), kg: null, reps: null },
+            ],
           }
           upd((x) => ({ ...x, entries: [...x.entries, e] }))
           setAdding(false)
@@ -309,7 +316,7 @@ function EntryCard({ entry: e, name, muscle, index, total, slot, last, personalN
           const phKg = prev?.kg ?? ph?.kg ?? null
           const phReps = ph?.reps ?? prev?.reps ?? null
           return (
-            <div key={i} className={cx('grid grid-cols-[2.5rem_1fr_1fr_2.75rem] items-center gap-2', st.done && 'opacity-90')}>
+            <div key={st.id ?? i} className={cx('grid grid-cols-[2.5rem_1fr_1fr_2.75rem] items-center gap-2', st.done && 'opacity-90')}>
               <button
                 disabled={readOnly}
                 title="Toque para alternar aquecimento"
@@ -337,8 +344,28 @@ function EntryCard({ entry: e, name, muscle, index, total, slot, last, personalN
         })}
         {!readOnly && (
           <div className="flex gap-2 pt-1">
-            <Button size="sm" className="flex-1" onClick={() => onChange((x) => ({ ...x, sets: [...x.sets, { kg: null, reps: null }] }))}>+ Série</Button>
-            <Button size="sm" variant="ghost" onClick={() => onChange((x) => ({ ...x, sets: [{ kg: null, reps: null, w: true }, ...x.sets] }))}>+ Aquecimento</Button>
+            <Button
+              size="sm"
+              className="flex-1"
+              onClick={() => onChange((x) => ({ ...x, sets: [...x.sets, { id: uid(), kg: null, reps: null }] }))}
+            >
+              + Série
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                onChange((x) => ({
+                  ...x,
+                  sets: [
+                    { id: uid(), kg: null, reps: null, w: true },
+                    ...x.sets.map((s) => (s.id ? s : { ...s, id: uid() })),
+                  ],
+                }))
+              }
+            >
+              + Aquecimento
+            </Button>
             <Button size="sm" variant="ghost" disabled={e.sets.length <= 1} onClick={() => onChange((x) => ({ ...x, sets: x.sets.slice(0, -1) }))}>− Série</Button>
           </div>
         )}
@@ -415,7 +442,7 @@ function CardioCard({ session, defaultKind, readOnly, onChange }: { session: Ses
         {!readOnly && <IconButton label="Remover cardio" onClick={() => onChange(null)}>{Icons.trash}</IconButton>}
       </div>
       <div className="grid grid-cols-[1fr_6rem] gap-2">
-        <Select value={c.kind} onChange={(kind) => onChange({ ...c, kind })} options={CARDIO_KINDS.map((k) => ({ value: k, label: k }))} />
+        <Select disabled={readOnly} value={c.kind} onChange={(kind) => onChange({ ...c, kind })} options={CARDIO_KINDS.map((k) => ({ value: k, label: k }))} />
         <div className="relative">
           <NumInput disabled={readOnly} value={c.minutes} placeholder="min" onChange={(minutes) => onChange({ ...c, minutes })} className="pr-9" />
           <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-zinc-500">min</span>
@@ -459,13 +486,4 @@ function useWakeLock(on: boolean) {
 function toDateInput(iso: string) {
   const d = new Date(iso)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-/** Muda a data mantendo horário e duração. */
-function shiftDate(s: Session, ymd: string): Session {
-  const [y, m, d] = ymd.split('-').map(Number)
-  const start = new Date(s.started_at)
-  const delta = new Date(y, m - 1, d, start.getHours(), start.getMinutes()).getTime() - start.getTime()
-  const move = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + delta).toISOString() : iso)
-  return { ...s, started_at: move(s.started_at)!, finished_at: move(s.finished_at) }
 }

@@ -15,10 +15,10 @@ import {
   planExportFilename,
 } from '../lib/export'
 import { useLinks, usePendingCount, useProfile, useProfiles } from '../lib/hooks'
-import { importJsonData } from '../lib/import'
+import { importJsonData, MAX_IMPORT_BYTES } from '../lib/import'
 import { mutate } from '../lib/repo'
 import { supabase } from '../lib/supabase'
-import { syncNow, useSyncState } from '../lib/sync'
+import { clearQuarantine, syncNow, useQuarantine, useSyncState } from '../lib/sync'
 
 export default function Profile() {
   const { me, email, isLocalMode, offlineSession, openLogin, signOut, setViewing } = useAuth()
@@ -151,31 +151,45 @@ export default function Profile() {
 function CoachSection({ onView }: { onView: (id: string) => void }) {
   const { coaches, trainees } = useLinks()
   const profiles = useProfiles()
-  const [mail, setMail] = useState('')
+  const [code, setCode] = useState('')
+  const [invite, setInvite] = useState<{ code: string; expires_at: string } | null>(null)
+  const [inviteCopied, setInviteCopied] = useState(false)
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
-  const nameOf = (id: string) => {
+  const [genBusy, setGenBusy] = useState(false)
+  const traineeName = (id: string) => {
     const p = profiles.find((x) => x.id === id)
     return p?.name || p?.email || 'Carregando…'
   }
 
-  async function add() {
-    if (!mail.trim()) return
+  async function acceptInvite() {
+    if (!code.trim()) return
     setBusy(true)
     setMsg('')
-    const { data, error } = await supabase!.rpc('link_coach', { coach_email: mail.trim() })
+    const { data, error } = await supabase!.rpc('accept_coach_invite', { invite_code: code.trim() })
     setBusy(false)
     if (error) return setMsg(navigator.onLine ? error.message : 'Sem conexão. Tente de novo com internet.')
-    setMail('')
+    setCode('')
     setMsg(`${data} agora é seu treinador e pode montar e acompanhar sua ficha.`)
     await syncNow()
+  }
+
+  async function createInvite() {
+    setGenBusy(true)
+    setMsg('')
+    setInviteCopied(false)
+    const { data, error } = await supabase!.rpc('create_coach_invite')
+    setGenBusy(false)
+    if (error) return setMsg(navigator.onLine ? error.message : 'Sem conexão. Tente de novo com internet.')
+    setInvite(data as { code: string; expires_at: string })
   }
 
   async function unlink(id: string, who: string) {
     if (!confirm(`Desfazer o vínculo com ${who}?`)) return
     const { error } = await supabase!.from('coach_links').delete().eq('id', id)
     if (error) return alert(navigator.onLine ? error.message : 'Sem conexão.')
-    await db.links.delete(id)
+    // Não deletamos db.links aqui: reconcileLinks (em syncNow) precisa ver o vínculo anterior
+    // para limpar localmente os dados e a outbox do ex-parceiro.
     await syncNow()
   }
 
@@ -184,33 +198,71 @@ function CoachSection({ onView }: { onView: (id: string) => void }) {
       <div className="font-bold">Treinador</div>
       {coaches.map((l) => (
         <div key={l.id} className="flex items-center justify-between gap-2">
-          <span>{nameOf(l.coach_id)}</span>
-          <Button size="sm" variant="ghost" onClick={() => unlink(l.id, nameOf(l.coach_id))}>Remover</Button>
+          <span>{l.coach_name || 'Treinador'}</span>
+          <Button size="sm" variant="ghost" onClick={() => unlink(l.id, l.coach_name || 'Treinador')}>Remover</Button>
         </div>
       ))}
       <p className="text-sm text-zinc-500">
-        Um treinador pode montar e editar suas fichas e ver seus treinos. Ele precisa ter entrado no app pelo menos uma vez.
+        Um treinador pode montar e editar suas fichas e ver seus treinos. Peça a ele um código de convite (válido por 24 h e uso único).
       </p>
-      <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), void add())}>
-        <Input type="email" placeholder="E-mail do treinador" value={mail} onChange={(e) => setMail(e.target.value)} />
-        <Button variant="primary" disabled={busy}>Adicionar</Button>
+      <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), void acceptInvite())}>
+        <Input
+          placeholder="Código de convite"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          className="font-mono text-sm"
+          autoCapitalize="none"
+          autoCorrect="off"
+        />
+        <Button variant="primary" disabled={busy || !code.trim()}>Vincular</Button>
       </form>
       {msg && <p className="text-sm">{msg}</p>}
 
-      {trainees.length > 0 && (
-        <>
-          <div className="border-t border-zinc-200 pt-3 font-bold dark:border-zinc-800">Meus alunos</div>
-          {trainees.map((l) => (
+      <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-bold">Meus alunos</div>
+          <Button size="sm" onClick={() => void createInvite()} disabled={genBusy}>
+            {genBusy ? 'Gerando…' : 'Gerar código de convite'}
+          </Button>
+        </div>
+        {invite && (
+          <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+            <div className="text-xs text-emerald-800 dark:text-emerald-300">
+              Envie este código para seu aluno (uso único, válido até{' '}
+              {new Date(invite.expires_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}):
+            </div>
+            <div className="select-all break-all rounded-lg bg-white px-2.5 py-2 font-mono text-xs dark:bg-zinc-950">
+              {invite.code}
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              className="w-full"
+              onClick={async () => {
+                if (await copyText(invite.code)) {
+                  setInviteCopied(true)
+                  setTimeout(() => setInviteCopied(false), 2000)
+                }
+              }}
+            >
+              {inviteCopied ? 'Código copiado ✓' : 'Copiar código'}
+            </Button>
+          </div>
+        )}
+        {trainees.length === 0 ? (
+          <p className="text-xs text-zinc-500">Nenhum aluno vinculado ainda.</p>
+        ) : (
+          trainees.map((l) => (
             <div key={l.id} className="flex items-center justify-between gap-2">
-              <span>{nameOf(l.trainee_id)}</span>
+              <span>{traineeName(l.trainee_id)}</span>
               <div className="flex gap-1">
                 <Button size="sm" onClick={() => onView(l.trainee_id)}>Ver ficha</Button>
-                <Button size="sm" variant="ghost" onClick={() => unlink(l.id, nameOf(l.trainee_id))}>Remover</Button>
+                <Button size="sm" variant="ghost" onClick={() => unlink(l.id, traineeName(l.trainee_id))}>Remover</Button>
               </div>
             </div>
-          ))}
-        </>
-      )}
+          ))
+        )}
+      </div>
     </Card>
   )
 }
@@ -218,6 +270,7 @@ function CoachSection({ onView }: { onView: (id: string) => void }) {
 function SyncSection({ offlineSession, onReconnect }: { offlineSession: boolean; onReconnect: () => void }) {
   const sync = useSyncState()
   const pending = usePendingCount()
+  const quarantine = useQuarantine()
   const label = {
     idle: 'Aguardando',
     syncing: 'Sincronizando…',
@@ -240,6 +293,21 @@ function SyncSection({ offlineSession, onReconnect }: { offlineSession: boolean;
       </div>
       {sync.lastOk && <div className="text-xs text-zinc-500">Última sincronização: {new Date(sync.lastOk).toLocaleTimeString('pt-BR')}</div>}
       {sync.state === 'error' && <div className="text-xs text-red-600 dark:text-red-400">{sync.lastError}</div>}
+      {quarantine.length > 0 && (
+        <div className="space-y-1.5 rounded-lg bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+          <div>
+            <b>{quarantine.length}</b> alteraç{quarantine.length === 1 ? 'ão foi ignorada' : 'ões foram ignoradas'} por erro de validação/permissão e não travam os demais dados.
+          </div>
+          <div className="max-h-20 overflow-y-auto font-mono text-[11px] opacity-80">
+            {quarantine.map((q) => (
+              <div key={q.key}>{q.table}: {q.reason}</div>
+            ))}
+          </div>
+          <Button size="sm" variant="ghost" onClick={() => void clearQuarantine()}>
+            Dispensar aviso
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => syncNow()}>Sincronizar agora</Button>
         {(offlineSession || sync.state === 'error') && (
@@ -251,7 +319,9 @@ function SyncSection({ offlineSession, onReconnect }: { offlineSession: boolean;
 }
 
 function ChangePassword() {
+  const { email } = useAuth()
   const [open, setOpen] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -269,8 +339,12 @@ function ChangePassword() {
 
   async function submit() {
     if (!supabase) return
-    if (password.length < 6) {
-      setMsg({ kind: 'err', text: 'A nova senha precisa ter pelo menos 6 caracteres.' })
+    if (!currentPassword) {
+      setMsg({ kind: 'err', text: 'Informe sua senha atual.' })
+      return
+    }
+    if (password.length < 8) {
+      setMsg({ kind: 'err', text: 'A nova senha precisa ter pelo menos 8 caracteres.' })
       return
     }
     if (password !== confirmPassword) {
@@ -280,6 +354,18 @@ function ChangePassword() {
     setBusy(true)
     setMsg(null)
     try {
+      const { error: authErr } = await supabase.auth.signInWithPassword({ email, password: currentPassword })
+      if (authErr) {
+        setMsg({
+          kind: 'err',
+          text: /invalid login credentials/i.test(authErr.message)
+            ? 'Senha atual incorreta.'
+            : /fetch|network|failed/i.test(authErr.message)
+              ? 'Sem conexão com o servidor. Tente novamente com internet.'
+              : authErr.message,
+        })
+        return
+      }
       const { error } = await supabase.auth.updateUser({ password })
       if (error) {
         const m = error.message
@@ -288,13 +374,14 @@ function ChangePassword() {
           text: /same_password|different from the old/i.test(m)
             ? 'A nova senha precisa ser diferente da atual.'
             : /password should be at least/i.test(m)
-              ? 'A senha precisa ter pelo menos 6 caracteres.'
+              ? 'A senha precisa ter pelo menos 8 caracteres.'
               : /fetch|network|failed/i.test(m)
                 ? 'Sem conexão com o servidor. Tente novamente com internet.'
                 : m,
         })
         return
       }
+      setCurrentPassword('')
       setPassword('')
       setConfirmPassword('')
       setMsg({ kind: 'ok', text: 'Senha atualizada com sucesso.' })
@@ -314,16 +401,23 @@ function ChangePassword() {
       <div className="text-sm font-semibold">Alterar senha</div>
       <Input
         type="password"
+        autoComplete="current-password"
+        placeholder="Senha atual"
+        value={currentPassword}
+        onChange={(e) => setCurrentPassword(e.target.value)}
+      />
+      <Input
+        type="password"
         autoComplete="new-password"
-        minLength={6}
-        placeholder="Nova senha (mín. 6 caracteres)"
+        minLength={8}
+        placeholder="Nova senha (mín. 8 caracteres)"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
       />
       <Input
         type="password"
         autoComplete="new-password"
-        minLength={6}
+        minLength={8}
         placeholder="Confirmar nova senha"
         value={confirmPassword}
         onChange={(e) => setConfirmPassword(e.target.value)}
@@ -340,6 +434,7 @@ function ChangePassword() {
           className="flex-1"
           onClick={() => {
             setOpen(false)
+            setCurrentPassword('')
             setPassword('')
             setConfirmPassword('')
             setMsg(null)
@@ -347,7 +442,12 @@ function ChangePassword() {
         >
           Fechar
         </Button>
-        <Button type="submit" variant="primary" className="flex-1" disabled={busy || password.length < 6 || password !== confirmPassword}>
+        <Button
+          type="submit"
+          variant="primary"
+          className="flex-1"
+          disabled={busy || !currentPassword || password.length < 8 || password !== confirmPassword}
+        >
           {busy ? 'Salvando…' : 'Salvar senha'}
         </Button>
       </div>
@@ -431,6 +531,10 @@ function ImportSection({ ownerId }: { ownerId: string }) {
           const f = e.target.files?.[0]
           e.target.value = ''
           if (!f) return
+          if (f.size > MAX_IMPORT_BYTES) {
+            setMsg({ kind: 'err', text: 'Arquivo muito grande (máximo 5 MB).' })
+            return
+          }
           await runImport(await f.text())
         }}
       />

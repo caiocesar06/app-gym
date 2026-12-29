@@ -17,8 +17,9 @@ export default function PlanView() {
   const { id } = useParams()
   const { me, viewing } = useAuth()
   const plan = usePlan(id)
-  const profile = useProfile(viewing)
-  const sessions = useSessions(viewing)
+  const ownerId = plan?.owner_id ?? viewing
+  const profile = useProfile(ownerId)
+  const sessions = useSessions(ownerId)
   const ex = useExercises()
   const nav = useNavigate()
   const timer = useRestTimer()
@@ -62,7 +63,7 @@ export default function PlanView() {
   }
 
   async function start(d: Day) {
-    if (!plan) return
+    if (!plan || !mine) return
     if (active) {
       if (active.day_id === d.id && active.plan_id === plan.id) {
         nav(`/treino/${active.id}`)

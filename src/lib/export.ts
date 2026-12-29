@@ -1,5 +1,6 @@
 import { GLOBAL_EXERCISES } from '../data/exercises'
 import { db, type Exercise, type Plan, type Profile, type Session } from './db'
+import { toMs } from './time'
 import { durationMin, fmtDate, fmtSec, fmtSet, weekStart } from './workout'
 
 export function buildExerciseMap(custom: Exercise[]): Map<string, Exercise> {
@@ -51,8 +52,13 @@ export async function loadOwnerSnapshot(ownerId: string): Promise<OwnerSnapshot>
     db.exercises.filter((e) => !e.deleted).toArray(),
   ])
   const plans = allPlans.sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
-  const sessions = allSessions.sort((a, b) => b.started_at.localeCompare(a.started_at))
+  const sessions = allSessions.sort((a, b) => toMs(b.started_at) - toMs(a.started_at))
   const exMap = buildExerciseMap(allExercises)
+
+  const referencedIds = new Set<string>()
+  for (const p of plans) for (const d of p.days) for (const sl of d.slots) for (const id of sl.options) referencedIds.add(id)
+  for (const s of sessions) for (const e of s.entries) referencedIds.add(e.exerciseId)
+  const customExercises = allExercises.filter((e) => e.owner_id === ownerId || referencedIds.has(e.id))
 
   const ws = weekStart()
   const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000)
@@ -63,7 +69,7 @@ export async function loadOwnerSnapshot(ownerId: string): Promise<OwnerSnapshot>
     profile,
     plans,
     sessions,
-    customExercises: allExercises,
+    customExercises,
     exMap,
     stats: { thisWeek, last7Days, totalDone: sessions.length },
   }
